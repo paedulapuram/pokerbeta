@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Poker Room</title>
+    <link rel="stylesheet" href="styles.css?v=slow-actions-2" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">P</div>
+          <div>
+            <h1>Poker Room</h1>
+            <p>Texas Hold'em · virtual chips</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <div class="auth-links" aria-label="Account links">
+            <span class="auth-status" id="authStatus">Not signed in</span>
+            <button class="link-button" id="signInLink" type="button">Sign In</button>
+            <button class="link-button" id="signUpLink" type="button">Sign Up</button>
+            <button class="link-button is-hidden" id="signOutButton" type="button">Sign Out</button>
+            <button class="link-button sound-toggle" id="soundToggleButton" type="button" aria-pressed="true">
+              Sound On
+            </button>
+          </div>
+          <div class="topbar-stats" id="topbarStats">
+            <span>Lobby</span>
+            <strong>Roles first</strong>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <section class="setup-grid" id="setupPanel">
+          <form class="setup-panel" id="tableForm">
+            <div>
+              <span class="eyebrow">Create table</span>
+              <h2>Seat the first hand</h2>
+            </div>
+
+            <section class="auth-panel is-hidden" id="authPanel" aria-label="Account form">
+              <div class="auth-panel-head">
+                <strong id="authPanelTitle">Sign In</strong>
+                <button class="link-button" id="authCloseButton" type="button">Close</button>
+              </div>
+              <label>
+                Player name
+                <input id="authName" type="text" maxlength="24" placeholder="Enter player name" />
+              </label>
+              <button class="primary-action" id="authSubmitButton" type="button">Continue as Player</button>
+              <p class="notice" id="authNotice" role="status"></p>
+            </section>
+
+            <label>
+              Player name
+              <input id="playerName" name="playerName" type="text" maxlength="24" value="Prashu" />
+            </label>
+
+            <label>
+              Table name
+              <input id="tableName" name="tableName" type="text" maxlength="36" value="Velvet Room" />
+            </label>
+
+            <fieldset>
+              <legend>Platform role</legend>
+              <div class="segmented">
+                <label>
+                  <input type="radio" name="userRole" value="host" />
+                  <span>Host <small>Create</small></span>
+                </label>
+                <label>
+                  <input type="radio" name="userRole" value="player" checked />
+                  <span>Player <small>Play</small></span>
+                </label>
+                <label>
+                  <input type="radio" name="userRole" value="admin" />
+                  <span>Admin <small>Manage</small></span>
+                </label>
+              </div>
+            </fieldset>
+
+            <label class="role-password is-hidden" id="rolePasswordGroup">
+              Host/Admin test password
+              <input
+                id="rolePassword"
+                name="rolePassword"
+                type="password"
+                autocomplete="current-password"
+                placeholder="Required for Host/Admin"
+              />
+            </label>
+
+            <fieldset>
+              <legend>Mode type</legend>
+              <div class="segmented mode-toggle">
+                <label data-mode-option="masked">
+                  <input type="radio" name="mode" value="masked" checked />
+                  <span>Masked <small>Hide opponents</small></span>
+                </label>
+                <label data-mode-option="unmasked">
+                  <input type="radio" name="mode" value="unmasked" />
+                  <span>Unmasked <small>Show opponents</small></span>
+                </label>
+              </div>
+            </fieldset>
+
+            <div class="form-row">
+              <label>
+                Seats
+                <select name="seatCount">
+                  <option value="3">3 seats</option>
+                  <option value="4" selected>4 seats</option>
+                  <option value="5">5 seats</option>
+                  <option value="6">6 seats</option>
+                  <option value="9">9 seats</option>
+                </select>
+              </label>
+              <label>
+                Blinds
+                <select name="blindPreset">
+                  <option value="10:20" selected>10 / 20</option>
+                  <option value="25:50">25 / 50</option>
+                  <option value="50:100">50 / 100</option>
+                </select>
+              </label>
+            </div>
+
+            <label>
+              Starting stack
+              <select name="startingStack">
+                <option value="1000">1,000</option>
+                <option value="1500" selected>1,500</option>
+                <option value="3000">3,000</option>
+                <option value="5000">5,000</option>
+              </select>
+            </label>
+
+            <button class="primary-action" id="openTableButton" type="button">Open Table</button>
+            <p class="notice" id="setupNotice" role="status"></p>
+          </form>
+
+          <aside class="roles-panel" aria-label="Role model">
+            <div class="role-panel-head">
+              <span class="eyebrow">Role model</span>
+              <strong id="roleGuideTitle">Player</strong>
+            </div>
+            <div class="role-row" data-role-card="guest">
+              <span>Guest</span>
+              <strong>View</strong>
+              <small>Spectator</small>
+            </div>
+            <div class="role-row active" data-role-card="player">
+              <span>Player</span>
+              <strong>Play</strong>
+              <small>Bet · call · fold</small>
+            </div>
+            <div class="role-row" data-role-card="host">
+              <span>Host</span>
+              <strong>Create</strong>
+              <small>Seats · next hand</small>
+            </div>
+            <div class="role-row" data-role-card="admin">
+              <span>Admin</span>
+              <strong>Manage</strong>
+              <small>Roles · table</small>
+            </div>
+            <div class="role-row system">
+              <span>Dealer system</span>
+              <strong>Deal</strong>
+              <small>Shuffle · blinds</small>
+            </div>
+          </aside>
+        </section>
+
+        <section class="table-panel is-hidden" id="tablePanel">
+          <section class="table-header">
+            <div>
+              <span class="eyebrow">Table</span>
+              <strong id="tableTitle">Velvet Room</strong>
+            </div>
+            <div>
+              <span class="eyebrow">Pot</span>
+              <strong id="potTotal">0</strong>
+            </div>
+            <div>
+              <span class="eyebrow">Street</span>
+              <strong id="phaseLabel">Preflop</strong>
+            </div>
+            <div>
+              <span class="eyebrow">Role</span>
+              <strong id="roleLabel">Host</strong>
+            </div>
+            <div>
+              <span class="eyebrow">Mode</span>
+              <strong id="modeLabel">Masked</strong>
+            </div>
+            <button class="ghost-button" id="leaveButton" type="button">Lobby</button>
+          </section>
+
+          <section class="felt-layout">
+            <div class="table-felt">
+              <div class="seats-grid" id="playersGrid"></div>
+
+              <div class="board-zone">
+                <div class="dealer-chip" id="dealerChip">D</div>
+                <div class="community-row" id="communityRow"></div>
+                <div class="pot-chip">
+                  <span>Pot</span>
+                  <strong id="centerPot">0</strong>
+                </div>
+                <p id="tableMessage">Your turn.</p>
+              </div>
+            </div>
+
+            <aside class="side-panel">
+              <div class="side-section">
+                <span class="eyebrow">Hand history</span>
+                <ol class="event-log" id="eventLog"></ol>
+              </div>
+              <div class="side-section">
+                <span class="eyebrow">Showdown</span>
+                <div class="showdown-list" id="showdownList"></div>
+              </div>
+            </aside>
+          </section>
+
+          <section class="player-console">
+            <div class="hand-zone">
+              <div>
+                <span class="eyebrow">Your hand</span>
+                <h2 id="handStatus">Hole cards</h2>
+                <p class="hand-equity" id="humanWinChance">Win chance --</p>
+              </div>
+              <div class="hole-row" id="humanCards"></div>
+            </div>
+
+            <div class="action-console">
+              <div class="amount-control">
+                <label for="amountInput">Amount</label>
+                <input id="amountInput" type="range" min="20" max="1500" step="10" value="40" />
+                <output id="amountOutput">40</output>
+              </div>
+              <div class="button-grid">
+                <button id="foldButton" type="button">Fold</button>
+                <button id="checkButton" type="button">Check</button>
+                <button id="callButton" type="button">Call</button>
+                <button id="betButton" type="button">Bet</button>
+                <button id="raiseButton" type="button">Raise</button>
+                <button id="allInButton" type="button">All In</button>
+                <button class="primary-action is-hidden" id="nextHandButton" type="button">Next Hand</button>
+              </div>
+              <p class="notice" id="actionNotice" role="status"></p>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <script src="app.js?v=slow-actions-2"></script>
+  </body>
+</html>
