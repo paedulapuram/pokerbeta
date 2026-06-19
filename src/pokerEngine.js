@@ -75,6 +75,8 @@ function createPokerTable(options = {}, rng = Math.random) {
   const requestedRole = String(options.userRole || "player").toLowerCase();
   const userRole = PLATFORM_ROLES.includes(requestedRole) && requestedRole !== "guest" ? requestedRole : "player";
   const mode = normalizeTableMode(options.mode || options.visibilityMode || options.cardMode);
+  const hostAsSpectator = Boolean(options.hostAsSpectator);
+  const fillWithBots = options.fillWithBots !== false;
 
   if (requiresRolePassword(userRole) && String(options.rolePassword || "") !== TEST_ROLE_PASSWORD) {
     throw createPokerError(403, "Host/Admin test password is required.");
@@ -109,16 +111,19 @@ function createPokerTable(options = {}, rng = Math.random) {
         actorRole: "dealer_system",
       },
     },
-    players: [
-      createPlayer({
-        id: "human-1",
-        name: playerName,
-        type: "human",
-        platformRole: userRole,
-        stack: startingStack,
-        seat: 1,
-      }),
-    ],
+    players: hostAsSpectator
+      ? []
+      : [
+          createPlayer({
+            id: options.playerId || "human-1",
+            name: playerName,
+            profileImage: options.profileImage,
+            type: "human",
+            platformRole: userRole,
+            stack: startingStack,
+            seat: 1,
+          }),
+        ],
     dealerIndex: -1,
     smallBlindIndex: null,
     bigBlindIndex: null,
@@ -135,14 +140,17 @@ function createPokerTable(options = {}, rng = Math.random) {
     events: [],
   };
 
-  for (let index = 1; index < seatCount; index += 1) {
+  const firstBotIndex = hostAsSpectator ? 0 : 1;
+  for (let index = firstBotIndex; index < seatCount; index += 1) {
     table.players.push(
       createPlayer({
-        id: `bot-${index}`,
-        name: BOT_NAMES[index - 1] || `Bot ${index}`,
-        type: "bot",
+        id: fillWithBots ? `bot-${index}` : `open-${index + 1}`,
+        name: fillWithBots
+          ? BOT_NAMES[hostAsSpectator ? index : index - 1] || `Bot ${index + 1}`
+          : `Open Seat ${index + 1}`,
+        type: fillWithBots ? "bot" : "open",
         platformRole: "player",
-        stack: startingStack,
+        stack: fillWithBots ? startingStack : 0,
         seat: index + 1,
       }),
     );
@@ -155,10 +163,65 @@ function createPokerTable(options = {}, rng = Math.random) {
   return table;
 }
 
-function createPlayer({ id, name, type, platformRole, stack, seat }) {
+function joinPokerTable(table, options = {}) {
+  const playerId = String(options.playerId || "").trim();
+  const playerName = cleanName(options.playerName || "Player");
+  const hasRequestedSeat = options.seat !== undefined && options.seat !== null;
+  const requestedSeat = Number(options.seat);
+
+  if (!playerId) {
+    throw createPokerError(400, "Player identity is required.");
+  }
+  if (hasRequestedSeat && !Number.isInteger(requestedSeat)) {
+    throw createPokerError(400, "Choose a valid available seat.");
+  }
+
+  const existingPlayer = table.players.find((player) => player.id === playerId);
+  if (existingPlayer) {
+    return existingPlayer;
+  }
+
+  const openSeat = hasRequestedSeat
+    ? table.players.find(
+        (player) =>
+          player.seat === requestedSeat && (player.type === "bot" || player.type === "open"),
+      )
+    : table.players.find((player) => player.type === "bot" || player.type === "open");
+  if (!openSeat) {
+    throw createPokerError(
+      409,
+      hasRequestedSeat
+        ? `Seat ${requestedSeat} is no longer available. Choose another open seat.`
+        : "This table has no open player seats.",
+    );
+  }
+
+  const oldName = openSeat.name;
+  openSeat.id = playerId;
+  openSeat.name = playerName;
+  openSeat.profileImage = normalizeProfileImage(options.profileImage);
+  openSeat.type = "human";
+  openSeat.platformRole = "player";
+  openSeat.stack = table.config.startingStack;
+  openSeat.folded = table.status === "playing";
+  openSeat.lastAction = table.status === "playing" ? "Sitting out until next hand" : "";
+  table.events.push(
+    oldName.startsWith("Open Seat")
+      ? `${playerName} joined seat ${openSeat.seat}.`
+      : `${playerName} joined seat ${openSeat.seat}, replacing ${oldName}.`,
+  );
+  if (table.status === "waiting" && table.players.filter(canReceiveCards).length >= 2) {
+    startNextPokerHand(table);
+  }
+  setTurnMessage(table);
+  return openSeat;
+}
+
+function createPlayer({ id, name, profileImage, type, platformRole, stack, seat }) {
   return {
     id,
     name,
+    profileImage: normalizeProfileImage(profileImage),
     type,
     platformRole,
     actorRole: "player",
@@ -173,6 +236,13 @@ function createPlayer({ id, name, type, platformRole, stack, seat }) {
     lastAction: "",
     handRank: null,
   };
+}
+
+function normalizeProfileImage(value) {
+  const profileImage = String(value || "");
+  return /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(profileImage)
+    ? profileImage
+    : null;
 }
 
 function startNextPokerHand(table, rng = Math.random) {
@@ -236,7 +306,7 @@ function startNextPokerHand(table, rng = Math.random) {
   return table;
 }
 
-function performPokerAction(table, actionPayload = {}, rng = Math.random) {
+function performPokerAction(table, actionPayload = {}, rng = Math.random, actorPlayerId = null) {
   if (table.status !== "playing") {
     throw createPokerError(409, "Start a new hand before acting.");
   }
@@ -244,6 +314,9 @@ function performPokerAction(table, actionPayload = {}, rng = Math.random) {
   const player = table.players[table.currentPlayerIndex];
   if (!player || player.type !== "human") {
     throw createPokerError(409, "The table is waiting on another seat.");
+  }
+  if (actorPlayerId && player.id !== actorPlayerId) {
+    throw createPokerError(403, "It is not your turn.");
   }
 
   applyAction(table, actionPayload, rng);
@@ -700,10 +773,7 @@ function setTurnMessage(table) {
     return;
   }
 
-  table.message =
-    player.type === "human"
-      ? "Your turn. Choose a table action."
-      : `${player.name} is thinking...`;
+  table.message = player.type === "bot" ? `${player.name} is thinking...` : `${player.name}'s turn.`;
 }
 
 function getLegalActions(table, playerIndex = table.currentPlayerIndex) {
@@ -745,7 +815,7 @@ function getLegalActions(table, playerIndex = table.currentPlayerIndex) {
   };
 }
 
-function buildWinChanceMap(table, revealOpponents) {
+function buildWinChanceMap(table, revealOpponents, viewerPlayerId = null) {
   const chances = new Map();
 
   for (const player of table.players) {
@@ -774,9 +844,14 @@ function buildWinChanceMap(table, revealOpponents) {
   }
 
   // Masked mode should not leak opponent hole-card strength through percentages.
-  const human = contenders.find((player) => player.type === "human");
-  if (human) {
-    chances.set(human.id, createWinChance(estimateHumanChanceAgainstUnknown(table, human, contenders.length), "estimated"));
+  const viewer =
+    contenders.find((player) => player.id === viewerPlayerId) ||
+    (!viewerPlayerId ? contenders.find((player) => player.type === "human") : null);
+  if (viewer) {
+    chances.set(
+      viewer.id,
+      createWinChance(estimateHumanChanceAgainstUnknown(table, viewer, contenders.length), "estimated"),
+    );
   }
 
   return chances;
@@ -946,13 +1021,24 @@ function createWinChance(percent, confidence) {
 
 function serializePokerTable(table, options = {}) {
   const mode = normalizeTableMode(table.mode);
+  const spectatorView = Boolean(options.spectatorView);
+  const viewerMode = options.viewerMode || (spectatorView ? "spectator" : "player");
   const revealAll = table.status !== "playing" || options.revealAll;
   const revealOpponents = revealAll || mode === "unmasked";
-  const winChances = buildWinChanceMap(table, revealOpponents);
-  const userRole = normalizeRole(table.roles?.userRole);
+  const viewerPlayerId = spectatorView ? null : options.viewerPlayerId || null;
+  const winChances = buildWinChanceMap(table, revealOpponents, viewerPlayerId);
+  const userRole = normalizeRole(options.viewerRole || table.roles?.userRole);
+  const currentPlayer = table.players[table.currentPlayerIndex];
+  const isViewerTurn =
+    !spectatorView &&
+    table.status === "playing" &&
+    currentPlayer?.type === "human" &&
+    (!viewerPlayerId || currentPlayer.id === viewerPlayerId);
+  const viewer = viewerPlayerId ? table.players.find((player) => player.id === viewerPlayerId) : null;
 
   return {
     id: table.id,
+    roomCode: table.roomCode || "",
     name: table.name,
     variant: table.variant,
     mode,
@@ -975,16 +1061,28 @@ function serializePokerTable(table, options = {}) {
     smallBlindIndex: table.smallBlindIndex,
     bigBlindIndex: table.bigBlindIndex,
     currentPlayerIndex: table.currentPlayerIndex,
-    currentPlayerName: table.players[table.currentPlayerIndex]?.name || "",
-    isHumanTurn: table.status === "playing" && table.players[table.currentPlayerIndex]?.type === "human",
+    currentPlayerName: currentPlayer?.name || "",
+    viewerPlayerId,
+    viewerMode,
+    availableSeats: table.players
+      .filter((player) => player.type === "bot" || player.type === "open")
+      .map((player) => player.seat)
+      .sort((a, b) => a - b),
+    isHost: Boolean(
+      (options.controllerPlayerId || viewerPlayerId) &&
+        table.hostPlayerId === (options.controllerPlayerId || viewerPlayerId),
+    ),
+    isViewerTurn,
+    isHumanTurn: isViewerTurn,
     community: table.community.map(serializeCard),
     pot: table.pot,
     potTotal: totalPot(table),
     currentBet: table.currentBet,
-    legalActions: getLegalActions(table, table.currentPlayerIndex),
+    legalActions: getLegalActions(table, isViewerTurn ? table.currentPlayerIndex : -1),
     players: table.players.map((player, index) => ({
       id: player.id,
       name: player.name,
+      profileImage: player.profileImage || null,
       type: player.type,
       platformRole: player.platformRole,
       actorRole: player.actorRole,
@@ -997,9 +1095,12 @@ function serializePokerTable(table, options = {}) {
       acted: player.acted,
       lastAction: player.lastAction,
       cardCount: player.hole.length,
+      isYou: Boolean(viewerPlayerId && player.id === viewerPlayerId),
       winChance: winChances.get(player.id) || createWinChance(null, "hidden"),
       hole:
-        player.type === "human" || revealOpponents
+        player.id === viewerPlayerId ||
+        (!viewerPlayerId && !options.publicView && player.type === "human") ||
+        revealOpponents
           ? player.hole.map(serializeCard)
           : player.hole.map(() => ({ hidden: true })),
       handRank: player.handRank
@@ -1015,7 +1116,7 @@ function serializePokerTable(table, options = {}) {
     })),
     winners: table.winners,
     showdown: table.showdown,
-    message: table.message,
+    message: isViewerTurn ? "Your turn. Choose a table action." : table.message,
     events: table.events.slice(-12),
   };
 }
@@ -1272,6 +1373,7 @@ module.exports = {
   shuffle,
   createCard,
   createPokerTable,
+  joinPokerTable,
   startNextPokerHand,
   performPokerAction,
   performNextPokerBotAction,

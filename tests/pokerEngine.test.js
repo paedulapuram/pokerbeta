@@ -9,6 +9,7 @@ const {
   createCard,
   createPokerTable,
   evaluateBestHand,
+  joinPokerTable,
   performNextPokerBotAction,
   performPokerAction,
   playPokerBots,
@@ -112,6 +113,60 @@ test("createPokerTable supports nine-seat tables", () => {
   assert.equal(serialized.players.at(-1).name, "Lina");
 });
 
+test("createPokerTable can reserve every seat for players while Host watches", () => {
+  const table = createPokerTable({
+    playerId: "host-controller",
+    playerName: "Host",
+    userRole: "host",
+    rolePassword: "poker-test",
+    hostAsSpectator: true,
+    seatCount: 4,
+  });
+
+  assert.equal(table.players.length, 4);
+  assert.equal(table.players.every((player) => player.type === "bot"), true);
+  assert.equal(table.players.some((player) => player.id === "host-controller"), false);
+});
+
+test("human-only rooms start empty and begin when two players choose seats", () => {
+  const table = createPokerTable({
+    playerId: "host-controller",
+    playerName: "Host",
+    userRole: "host",
+    rolePassword: "poker-test",
+    hostAsSpectator: true,
+    fillWithBots: false,
+    seatCount: 4,
+  });
+
+  assert.equal(table.status, "waiting");
+  assert.equal(table.players.every((player) => player.type === "open"), true);
+  assert.deepEqual(serializePokerTable(table).availableSeats, [1, 2, 3, 4]);
+
+  joinPokerTable(table, { playerId: "player-one", playerName: "Player One", seat: 2 });
+  assert.equal(table.status, "waiting");
+  joinPokerTable(table, { playerId: "player-two", playerName: "Player Two", seat: 4 });
+
+  assert.equal(table.status, "playing");
+  assert.equal(table.players.find((player) => player.seat === 2).type, "human");
+  assert.equal(table.players.find((player) => player.seat === 4).type, "human");
+  assert.deepEqual(serializePokerTable(table).availableSeats, [1, 3]);
+});
+
+test("nine-seat human rooms expose every seat in numeric order", () => {
+  const table = createPokerTable({
+    playerId: "host-controller",
+    playerName: "Host",
+    userRole: "host",
+    rolePassword: "poker-test",
+    hostAsSpectator: true,
+    fillWithBots: false,
+    seatCount: 9,
+  });
+
+  assert.deepEqual(serializePokerTable(table).availableSeats, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+});
+
 test("masked poker mode keeps opponent hole cards hidden during betting", () => {
   const table = createPokerTable({
     playerName: "Alex",
@@ -183,4 +238,143 @@ test("performPokerAction pauses on bot turns before continuing", () => {
   serialized = serializePokerTable(table);
   assert.equal(["playing", "hand-complete"].includes(serialized.status), true);
   assert.equal(serialized.status === "hand-complete" || serialized.isHumanTurn, true);
+});
+
+test("joinPokerTable replaces a bot seat with a second human player", () => {
+  const profileImage = "data:image/jpeg;base64,aGVsbG8=";
+  const table = createPokerTable({
+    playerId: "host-player",
+    playerName: "Host",
+    profileImage,
+    seatCount: 3,
+    smallBlind: 10,
+    bigBlind: 20,
+    startingStack: 1000,
+  });
+
+  const joined = joinPokerTable(table, {
+    playerId: "guest-player",
+    playerName: "Guest",
+    profileImage,
+  });
+
+  assert.equal(joined.id, "guest-player");
+  assert.equal(joined.name, "Guest");
+  assert.equal(joined.profileImage, profileImage);
+  assert.equal(joined.type, "human");
+  assert.equal(
+    serializePokerTable(table, { viewerPlayerId: "guest-player" }).players.find(
+      (player) => player.id === "guest-player",
+    ).profileImage,
+    profileImage,
+  );
+  assert.equal(table.players.filter((player) => player.type === "human").length, 2);
+  assert.match(table.events.at(-1), /Guest joined seat/);
+});
+
+test("joinPokerTable claims the selected available seat", () => {
+  const table = createPokerTable({
+    playerId: "host-player",
+    playerName: "Host",
+    seatCount: 4,
+  });
+
+  const joined = joinPokerTable(table, {
+    playerId: "seat-picker",
+    playerName: "Seat Picker",
+    seat: 3,
+  });
+
+  assert.equal(joined.seat, 3);
+  assert.equal(joined.id, "seat-picker");
+  assert.throws(
+    () =>
+      joinPokerTable(table, {
+        playerId: "late-player",
+        playerName: "Late Player",
+        seat: 3,
+      }),
+    /Seat 3 is no longer available/,
+  );
+});
+
+test("serialized player views only reveal the viewer's private cards", () => {
+  const table = createPokerTable({
+    playerId: "host-player",
+    playerName: "Host",
+    mode: "masked",
+    seatCount: 2,
+    smallBlind: 10,
+    bigBlind: 20,
+    startingStack: 1000,
+  });
+  joinPokerTable(table, {
+    playerId: "guest-player",
+    playerName: "Guest",
+  });
+
+  const hostView = serializePokerTable(table, { viewerPlayerId: "host-player" });
+  const guestView = serializePokerTable(table, { viewerPlayerId: "guest-player" });
+  const publicView = serializePokerTable(table, { publicView: true });
+  const hostInHostView = hostView.players.find((player) => player.id === "host-player");
+  const guestInHostView = hostView.players.find((player) => player.id === "guest-player");
+  const hostInGuestView = guestView.players.find((player) => player.id === "host-player");
+  const guestInGuestView = guestView.players.find((player) => player.id === "guest-player");
+
+  assert.equal(hostInHostView.hole.some((card) => card.hidden), false);
+  assert.equal(guestInHostView.hole.every((card) => card.hidden), true);
+  assert.equal(hostInGuestView.hole.every((card) => card.hidden), true);
+  assert.equal(guestInGuestView.hole.some((card) => card.hidden), false);
+  assert.equal(hostInHostView.isYou, true);
+  assert.equal(guestInGuestView.isYou, true);
+  assert.equal(publicView.players.filter((player) => player.type === "human").every(
+    (player) => player.hole.every((card) => card.hidden),
+  ), true);
+});
+
+test("spectator views do not occupy a seat or receive player actions", () => {
+  const table = createPokerTable({
+    playerId: "table-host",
+    playerName: "Table Host",
+    mode: "masked",
+    seatCount: 3,
+  });
+  const playerCount = table.players.length;
+  const view = serializePokerTable(table, {
+    viewerRole: "admin",
+    spectatorView: true,
+    publicView: true,
+  });
+
+  assert.equal(table.players.length, playerCount);
+  assert.equal(view.viewerMode, "spectator");
+  assert.equal(view.viewerPlayerId, null);
+  assert.equal(view.roles.userRole, "admin");
+  assert.equal(view.isViewerTurn, false);
+  assert.equal(view.legalActions.canFold, false);
+  assert.equal(view.players.some((player) => player.isYou), false);
+  assert.equal(view.players.every((player) => player.hole.every((card) => card.hidden)), true);
+});
+
+test("performPokerAction rejects a different human player acting out of turn", () => {
+  const table = createPokerTable({
+    playerId: "host-player",
+    playerName: "Host",
+    seatCount: 2,
+    smallBlind: 10,
+    bigBlind: 20,
+    startingStack: 1000,
+  });
+  joinPokerTable(table, {
+    playerId: "guest-player",
+    playerName: "Guest",
+  });
+
+  const currentPlayer = table.players[table.currentPlayerIndex];
+  const wrongPlayerId = currentPlayer.id === "host-player" ? "guest-player" : "host-player";
+
+  assert.throws(
+    () => performPokerAction(table, { action: "call" }, () => 0.5, wrongPlayerId),
+    (error) => error.status === 403 && /not your turn/.test(error.message),
+  );
 });

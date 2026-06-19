@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Poker Room</title>
-    <link rel="stylesheet" href="styles.css?v=slow-actions-2" />
+    <link rel="stylesheet" href="styles.css?v=clockwise-nine-seats-1" />
   </head>
   <body>
     <div class="app-shell">
@@ -18,9 +18,20 @@
         </div>
         <div class="topbar-actions">
           <div class="auth-links" aria-label="Account links">
+            <button
+              class="profile-avatar topbar-avatar"
+              id="topbarAvatar"
+              type="button"
+              title="Edit profile"
+              aria-label="Edit profile"
+              aria-expanded="false"
+            >
+              <span class="profile-avatar-fallback">P</span>
+            </button>
             <span class="auth-status" id="authStatus">Not signed in</span>
             <button class="link-button" id="signInLink" type="button">Sign In</button>
             <button class="link-button" id="signUpLink" type="button">Sign Up</button>
+            <button class="link-button" id="guestLink" type="button">Guest</button>
             <button class="link-button is-hidden" id="signOutButton" type="button">Sign Out</button>
             <button class="link-button sound-toggle" id="soundToggleButton" type="button" aria-pressed="true">
               Sound On
@@ -36,109 +47,200 @@
       <main>
         <section class="setup-grid" id="setupPanel">
           <form class="setup-panel" id="tableForm">
-            <div>
-              <span class="eyebrow">Create table</span>
-              <h2>Seat the first hand</h2>
-            </div>
+            <section class="welcome-panel" aria-labelledby="welcomeTitle">
+              <img
+                class="welcome-art"
+                src="assets/poker-aces-welcome.png"
+                alt="Ace of spades and ace of hearts with poker chips on green felt"
+              />
+              <div class="welcome-copy">
+                <span class="eyebrow" id="setupEyebrow">Player access</span>
+                <h2 id="welcomeTitle">Welcome to the Poker Room</h2>
+                <p id="setupTitle">Sign in, create an account, or continue as a guest.</p>
+              </div>
+            </section>
 
             <section class="auth-panel is-hidden" id="authPanel" aria-label="Account form">
               <div class="auth-panel-head">
                 <strong id="authPanelTitle">Sign In</strong>
                 <button class="link-button" id="authCloseButton" type="button">Close</button>
               </div>
-              <label>
-                Player name
-                <input id="authName" type="text" maxlength="24" placeholder="Enter player name" />
+              <label id="authUserIdGroup">
+                User ID
+                <input
+                  id="authUserId"
+                  type="text"
+                  maxlength="24"
+                  autocomplete="username"
+                  placeholder="example_user"
+                />
               </label>
+              <label id="authNameGroup">
+                Display name
+                <input
+                  id="authName"
+                  type="text"
+                  maxlength="24"
+                  autocomplete="nickname"
+                  placeholder="Name shown at the table"
+                />
+              </label>
+              <label id="authRoleGroup">
+                Account role
+                <select id="authRole">
+                  <option value="host">Host</option>
+                  <option value="player" selected>Player</option>
+                  <option value="admin">Admin</option>
+                  <option value="guest">Guest</option>
+                </select>
+              </label>
+              <label id="authPasswordGroup">
+                Password
+                <input
+                  id="authPassword"
+                  type="password"
+                  maxlength="128"
+                  autocomplete="current-password"
+                  placeholder="At least 8 characters"
+                />
+              </label>
+              <section class="photo-field" id="authPhotoGroup" aria-label="Profile photo">
+                <span>Profile photo <small>Optional</small></span>
+                <div class="photo-picker">
+                  <span class="profile-avatar profile-photo-preview" id="profilePhotoPreview" aria-hidden="true">
+                    <span class="profile-avatar-fallback">P</span>
+                  </span>
+                  <div class="photo-picker-actions">
+                    <label class="upload-button" for="profilePhotoInput">Choose Photo</label>
+                    <input
+                      id="profilePhotoInput"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                    />
+                    <button class="link-button is-hidden" id="removeProfilePhotoButton" type="button">
+                      Remove photo
+                    </button>
+                    <small>JPG, PNG, or WebP. The image is cropped to a square.</small>
+                  </div>
+                </div>
+              </section>
               <button class="primary-action" id="authSubmitButton" type="button">Continue as Player</button>
               <p class="notice" id="authNotice" role="status"></p>
             </section>
 
-            <label>
+            <label id="playerIdentityGroup" class="is-hidden">
               Player name
-              <input id="playerName" name="playerName" type="text" maxlength="24" value="Prashu" />
+              <input id="playerName" name="playerName" type="text" maxlength="24" value="Prashu" readonly />
             </label>
 
-            <label>
-              Table name
-              <input id="tableName" name="tableName" type="text" maxlength="36" value="Velvet Room" />
-            </label>
+            <section class="workflow-section is-hidden" id="createTableSection">
+              <div class="workflow-heading">
+                <span class="eyebrow">Host controls</span>
+                <strong>Create a poker room</strong>
+              </div>
 
-            <fieldset>
-              <legend>Platform role</legend>
-              <div class="segmented">
+              <label>
+                Room name
+                <input id="tableName" name="tableName" type="text" maxlength="36" placeholder="Enter a unique room name" />
+              </label>
+
+              <fieldset>
+                <legend>Mode type</legend>
+                <div class="segmented mode-toggle">
+                  <label data-mode-option="masked">
+                    <input type="radio" name="mode" value="masked" checked />
+                    <span>Masked <small>Hide opponents</small></span>
+                  </label>
+                  <label data-mode-option="unmasked">
+                    <input type="radio" name="mode" value="unmasked" />
+                    <span>Unmasked <small>Show opponents</small></span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <div class="form-row">
                 <label>
-                  <input type="radio" name="userRole" value="host" />
-                  <span>Host <small>Create</small></span>
+                  Seats
+                  <select name="seatCount">
+                    <option value="9" selected>9 seats</option>
+                  </select>
                 </label>
                 <label>
-                  <input type="radio" name="userRole" value="player" checked />
-                  <span>Player <small>Play</small></span>
-                </label>
-                <label>
-                  <input type="radio" name="userRole" value="admin" />
-                  <span>Admin <small>Manage</small></span>
+                  Blinds
+                  <select name="blindPreset">
+                    <option value="10:20" selected>10 / 20</option>
+                    <option value="25:50">25 / 50</option>
+                    <option value="50:100">50 / 100</option>
+                  </select>
                 </label>
               </div>
-            </fieldset>
 
-            <label class="role-password is-hidden" id="rolePasswordGroup">
-              Host/Admin test password
-              <input
-                id="rolePassword"
-                name="rolePassword"
-                type="password"
-                autocomplete="current-password"
-                placeholder="Required for Host/Admin"
-              />
-            </label>
+              <label>
+                Starting stack
+                <select name="startingStack">
+                  <option value="1000">1,000</option>
+                  <option value="1500" selected>1,500</option>
+                  <option value="3000">3,000</option>
+                  <option value="5000">5,000</option>
+                </select>
+              </label>
 
-            <fieldset>
-              <legend>Mode type</legend>
-              <div class="segmented mode-toggle">
-                <label data-mode-option="masked">
-                  <input type="radio" name="mode" value="masked" checked />
-                  <span>Masked <small>Hide opponents</small></span>
-                </label>
-                <label data-mode-option="unmasked">
-                  <input type="radio" name="mode" value="unmasked" />
-                  <span>Unmasked <small>Show opponents</small></span>
-                </label>
+              <button class="primary-action" id="openTableButton" type="button">Open Table</button>
+            </section>
+
+            <section class="workflow-section is-hidden" id="joinTableSection">
+              <div class="workflow-heading">
+                <span class="eyebrow">Room access</span>
+                <strong id="joinTableTitle">Join an existing table</strong>
               </div>
-            </fieldset>
-
-            <div class="form-row">
               <label>
-                Seats
-                <select name="seatCount">
-                  <option value="3">3 seats</option>
-                  <option value="4" selected>4 seats</option>
-                  <option value="5">5 seats</option>
-                  <option value="6">6 seats</option>
-                  <option value="9">9 seats</option>
-                </select>
+                Room name or code
+                <input
+                  id="roomCodeInput"
+                  type="text"
+                  maxlength="36"
+                  autocomplete="off"
+                  placeholder="Demo or DFIYE5"
+                />
               </label>
-              <label>
-                Blinds
-                <select name="blindPreset">
-                  <option value="10:20" selected>10 / 20</option>
-                  <option value="25:50">25 / 50</option>
-                  <option value="50:100">50 / 100</option>
-                </select>
-              </label>
-            </div>
+              <button class="ghost-button" id="joinTableButton" type="button">Join Table</button>
+            </section>
 
-            <label>
-              Starting stack
-              <select name="startingStack">
-                <option value="1000">1,000</option>
-                <option value="1500" selected>1,500</option>
-                <option value="3000">3,000</option>
-                <option value="5000">5,000</option>
-              </select>
-            </label>
+            <section class="admin-users is-hidden" id="adminPanel">
+              <div class="admin-users-head">
+                <div>
+                  <span class="eyebrow">Superuser controls</span>
+                  <strong>Registered users</strong>
+                </div>
+                <button class="link-button" id="adminRefreshButton" type="button">Refresh</button>
+              </div>
 
-            <button class="primary-action" id="openTableButton" type="button">Open Table</button>
+              <div class="admin-bulk-actions">
+                <label class="admin-select-all">
+                  <input id="adminSelectAll" type="checkbox" />
+                  Select all users
+                </label>
+                <button id="adminActivateButton" type="button">Set Active</button>
+                <button id="adminDeactivateButton" type="button">Set Inactive</button>
+              </div>
+
+              <div class="admin-table-wrap">
+                <table class="admin-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Select</th>
+                      <th scope="col">User</th>
+                      <th scope="col">Role</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Access</th>
+                    </tr>
+                  </thead>
+                  <tbody id="adminUsersBody"></tbody>
+                </table>
+              </div>
+              <p class="notice" id="adminNotice" role="status"></p>
+            </section>
+
             <p class="notice" id="setupNotice" role="status"></p>
           </form>
 
@@ -149,8 +251,8 @@
             </div>
             <div class="role-row" data-role-card="guest">
               <span>Guest</span>
-              <strong>View</strong>
-              <small>Spectator</small>
+              <strong>Play</strong>
+              <small>Temporary identity</small>
             </div>
             <div class="role-row active" data-role-card="player">
               <span>Player</span>
@@ -180,6 +282,10 @@
             <div>
               <span class="eyebrow">Table</span>
               <strong id="tableTitle">Velvet Room</strong>
+            </div>
+            <div>
+              <span class="eyebrow">Room code</span>
+              <strong id="roomCodeLabel">------</strong>
             </div>
             <div>
               <span class="eyebrow">Pot</span>
@@ -255,10 +361,83 @@
               <p class="notice" id="actionNotice" role="status"></p>
             </div>
           </section>
+
+          <section class="viewer-console is-hidden" id="viewerConsole" aria-label="View-only room access">
+            <div>
+              <span class="eyebrow" id="viewerEyebrow">View room</span>
+              <h2 id="viewerTitle">Watching as <span id="viewerRoleLabel">Host</span></h2>
+            </div>
+            <p id="viewerMessage">You can follow the hand and table activity, but you do not occupy a seat or receive player actions.</p>
+          </section>
+
+          <section class="seat-picker-console is-hidden" id="seatPickerConsole" aria-label="Choose an available seat">
+            <div>
+              <span class="eyebrow">Available seats</span>
+              <h2>Choose where you want to sit</h2>
+              <p>Select one open seat to join the table as a player.</p>
+            </div>
+            <div class="seat-picker-buttons" id="seatPickerButtons"></div>
+            <p class="notice" id="seatPickerNotice" role="status"></p>
+          </section>
         </section>
       </main>
+
+      <section class="profile-dialog is-hidden" id="profileDialog" aria-label="Edit profile">
+        <div class="profile-dialog-head">
+          <div>
+            <span class="eyebrow">Your profile</span>
+            <strong>Update profile</strong>
+          </div>
+          <button class="link-button" id="profileCloseButton" type="button">Close</button>
+        </div>
+        <label>
+          Display name
+          <input
+            id="profileDisplayName"
+            type="text"
+            maxlength="24"
+            autocomplete="nickname"
+            placeholder="Name shown at the table"
+          />
+        </label>
+        <section class="photo-field" aria-label="Update profile photo">
+          <span>Profile photo <small>Optional</small></span>
+          <div class="photo-picker">
+            <button
+              class="profile-avatar profile-photo-preview profile-photo-button"
+              id="profileEditPreview"
+              type="button"
+              title="Enlarge profile photo"
+              aria-label="Enlarge profile photo"
+            >
+              <span class="profile-avatar-fallback">P</span>
+            </button>
+            <div class="photo-picker-actions">
+              <label class="upload-button" for="profileEditPhotoInput">Choose Photo</label>
+              <input
+                id="profileEditPhotoInput"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+              />
+              <button class="link-button" id="profileEditRemoveButton" type="button">Remove photo</button>
+              <small>JPG, PNG, or WebP. The image is cropped to a square.</small>
+            </div>
+          </div>
+        </section>
+        <button class="primary-action" id="profileSaveButton" type="button">Save Profile</button>
+        <p class="notice" id="profileNotice" role="status"></p>
+      </section>
+
+      <section class="photo-lightbox is-hidden" id="photoLightbox" aria-label="Enlarged profile photo">
+        <button class="photo-lightbox-backdrop" id="photoLightboxBackdrop" type="button" aria-label="Close enlarged photo"></button>
+        <div class="photo-lightbox-content">
+          <button class="photo-lightbox-close" id="photoLightboxClose" type="button" aria-label="Close enlarged photo">×</button>
+          <div class="photo-lightbox-image" id="photoLightboxImage"></div>
+          <strong id="photoLightboxName">Profile photo</strong>
+        </div>
+      </section>
     </div>
 
-    <script src="app.js?v=slow-actions-2"></script>
+    <script src="app.js?v=clockwise-nine-seats-1"></script>
   </body>
 </html>

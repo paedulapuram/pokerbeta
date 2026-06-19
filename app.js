@@ -3,8 +3,10 @@
 const els = {
   topbarStats: document.querySelector("#topbarStats"),
   authStatus: document.querySelector("#authStatus"),
+  topbarAvatar: document.querySelector("#topbarAvatar"),
   signInLink: document.querySelector("#signInLink"),
   signUpLink: document.querySelector("#signUpLink"),
+  guestLink: document.querySelector("#guestLink"),
   signOutButton: document.querySelector("#signOutButton"),
   soundToggleButton: document.querySelector("#soundToggleButton"),
   setupPanel: document.querySelector("#setupPanel"),
@@ -12,16 +14,63 @@ const els = {
   authPanel: document.querySelector("#authPanel"),
   authPanelTitle: document.querySelector("#authPanelTitle"),
   authCloseButton: document.querySelector("#authCloseButton"),
+  authUserIdGroup: document.querySelector("#authUserIdGroup"),
+  authUserId: document.querySelector("#authUserId"),
+  authNameGroup: document.querySelector("#authNameGroup"),
   authName: document.querySelector("#authName"),
+  authRoleGroup: document.querySelector("#authRoleGroup"),
+  authRole: document.querySelector("#authRole"),
+  authPasswordGroup: document.querySelector("#authPasswordGroup"),
+  authPassword: document.querySelector("#authPassword"),
+  authPhotoGroup: document.querySelector("#authPhotoGroup"),
+  profilePhotoInput: document.querySelector("#profilePhotoInput"),
+  profilePhotoPreview: document.querySelector("#profilePhotoPreview"),
+  removeProfilePhotoButton: document.querySelector("#removeProfilePhotoButton"),
+  profileDialog: document.querySelector("#profileDialog"),
+  profileCloseButton: document.querySelector("#profileCloseButton"),
+  profileDisplayName: document.querySelector("#profileDisplayName"),
+  profileEditPreview: document.querySelector("#profileEditPreview"),
+  profileEditPhotoInput: document.querySelector("#profileEditPhotoInput"),
+  profileEditRemoveButton: document.querySelector("#profileEditRemoveButton"),
+  profileSaveButton: document.querySelector("#profileSaveButton"),
+  profileNotice: document.querySelector("#profileNotice"),
+  photoLightbox: document.querySelector("#photoLightbox"),
+  photoLightboxBackdrop: document.querySelector("#photoLightboxBackdrop"),
+  photoLightboxClose: document.querySelector("#photoLightboxClose"),
+  photoLightboxImage: document.querySelector("#photoLightboxImage"),
+  photoLightboxName: document.querySelector("#photoLightboxName"),
   authSubmitButton: document.querySelector("#authSubmitButton"),
   authNotice: document.querySelector("#authNotice"),
   setupNotice: document.querySelector("#setupNotice"),
+  setupEyebrow: document.querySelector("#setupEyebrow"),
+  setupTitle: document.querySelector("#setupTitle"),
+  playerIdentityGroup: document.querySelector("#playerIdentityGroup"),
+  createTableSection: document.querySelector("#createTableSection"),
+  joinTableSection: document.querySelector("#joinTableSection"),
+  joinTableTitle: document.querySelector("#joinTableTitle"),
+  adminPanel: document.querySelector("#adminPanel"),
+  adminRefreshButton: document.querySelector("#adminRefreshButton"),
+  adminSelectAll: document.querySelector("#adminSelectAll"),
+  adminActivateButton: document.querySelector("#adminActivateButton"),
+  adminDeactivateButton: document.querySelector("#adminDeactivateButton"),
+  adminUsersBody: document.querySelector("#adminUsersBody"),
+  adminNotice: document.querySelector("#adminNotice"),
   openTableButton: document.querySelector("#openTableButton"),
+  roomCodeInput: document.querySelector("#roomCodeInput"),
+  joinTableButton: document.querySelector("#joinTableButton"),
   playerName: document.querySelector("#playerName"),
-  rolePasswordGroup: document.querySelector("#rolePasswordGroup"),
-  rolePassword: document.querySelector("#rolePassword"),
+  playerConsole: document.querySelector(".player-console"),
+  viewerConsole: document.querySelector("#viewerConsole"),
+  viewerRoleLabel: document.querySelector("#viewerRoleLabel"),
+  viewerEyebrow: document.querySelector("#viewerEyebrow"),
+  viewerTitle: document.querySelector("#viewerTitle"),
+  viewerMessage: document.querySelector("#viewerMessage"),
+  seatPickerConsole: document.querySelector("#seatPickerConsole"),
+  seatPickerButtons: document.querySelector("#seatPickerButtons"),
+  seatPickerNotice: document.querySelector("#seatPickerNotice"),
   tablePanel: document.querySelector("#tablePanel"),
   tableTitle: document.querySelector("#tableTitle"),
+  roomCodeLabel: document.querySelector("#roomCodeLabel"),
   potTotal: document.querySelector("#potTotal"),
   phaseLabel: document.querySelector("#phaseLabel"),
   roleLabel: document.querySelector("#roleLabel"),
@@ -49,10 +98,15 @@ const els = {
   actionNotice: document.querySelector("#actionNotice"),
 };
 
+const REGISTERED_SESSION_STORAGE_KEY = "pokerRegisteredSessionV1";
+const GUEST_SESSION_STORAGE_KEY = "pokerGuestSessionV1";
+const storedSession = loadStoredSession();
+
 const state = {
   table: null,
   authMode: "signin",
-  account: null,
+  account: storedSession ? accountFromSession(storedSession) : null,
+  session: storedSession,
   setupNotice: "",
   actionNotice: "",
   botTurnTimer: null,
@@ -64,18 +118,42 @@ const state = {
   audioContext: null,
   actionSoundKeys: new Map(),
   actionSoundTableKey: "",
+  tablePollTimer: null,
+  tablePollBusy: false,
+  adminUsers: [],
+  adminSelectedUserIds: new Set(),
+  adminUsersBusy: false,
+  adminUsersLoaded: false,
+  adminNotice: "",
+  pendingProfileImage: null,
+  profileDraftImage: null,
 };
 
 const BOT_THINK_DELAY_MS = 3000;
 const THINKING_TICK_MS = 420;
+const TABLE_POLL_MS = 1000;
 
 els.signInLink.addEventListener("click", () => showAuthPanel("signin"));
 els.signUpLink.addEventListener("click", () => showAuthPanel("signup"));
-els.signOutButton.addEventListener("click", () => {
-  state.account = null;
-  state.setupNotice = "";
-  renderAuthState();
-  renderSetupNotice();
+els.guestLink.addEventListener("click", () => showAuthPanel("guest"));
+els.signOutButton.addEventListener("click", signOut);
+els.topbarAvatar.addEventListener("click", toggleProfileDialog);
+els.profileCloseButton.addEventListener("click", closeProfileDialog);
+els.profileEditPhotoInput.addEventListener("change", handleProfileEditPhoto);
+els.profileDisplayName.addEventListener("input", renderProfileEditPreview);
+els.profileEditRemoveButton.addEventListener("click", () => {
+  state.profileDraftImage = null;
+  els.profileEditPhotoInput.value = "";
+  renderProfileEditPreview();
+});
+els.profileSaveButton.addEventListener("click", saveProfile);
+els.profileEditPreview.addEventListener("click", openPhotoLightbox);
+els.photoLightboxBackdrop.addEventListener("click", closePhotoLightbox);
+els.photoLightboxClose.addEventListener("click", closePhotoLightbox);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    closePhotoLightbox();
+  }
 });
 els.soundToggleButton.addEventListener("click", () => {
   state.soundEnabled = !state.soundEnabled;
@@ -89,9 +167,21 @@ els.soundToggleButton.addEventListener("click", () => {
 els.authCloseButton.addEventListener("click", () => {
   els.authPanel.classList.add("is-hidden");
   els.authNotice.textContent = "";
+  renderRoleGuide();
 });
 els.authSubmitButton.addEventListener("click", applyAuthProfile);
-els.authName.addEventListener("keydown", (event) => {
+els.profilePhotoInput.addEventListener("change", handleProfilePhoto);
+els.removeProfilePhotoButton.addEventListener("click", () => {
+  state.pendingProfileImage = null;
+  els.profilePhotoInput.value = "";
+  renderProfilePhotoPreview();
+});
+els.authRole.addEventListener("change", () => {
+  renderAuthRoleFields();
+  renderAuthRoleNotice();
+  renderRoleGuide();
+});
+els.authPanel.addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
     event.preventDefault();
     applyAuthProfile();
@@ -107,15 +197,47 @@ els.openTableButton.addEventListener("click", () => {
   ensureAudio();
   createTable();
 });
+els.joinTableButton.addEventListener("click", () => {
+  ensureAudio();
+  joinTable();
+});
+els.roomCodeInput.addEventListener("input", () => {
+  els.roomCodeInput.value = els.roomCodeInput.value.slice(0, 36);
+});
+els.adminRefreshButton.addEventListener("click", loadAdminUsers);
+els.adminSelectAll.addEventListener("change", () => {
+  const selectableUsers = state.adminUsers.filter((user) => !user.protected);
+  state.adminSelectedUserIds = els.adminSelectAll.checked
+    ? new Set(selectableUsers.map((user) => user.id))
+    : new Set();
+  renderAdminUsers();
+});
+els.adminActivateButton.addEventListener("click", () => updateSelectedAdminUsers(true));
+els.adminDeactivateButton.addEventListener("click", () => updateSelectedAdminUsers(false));
+els.adminUsersBody.addEventListener("change", (event) => {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement)) return;
 
-els.tableForm.addEventListener("change", (event) => {
-  if (event.target?.name === "userRole") {
-    renderRoleGuide();
-    renderRolePassword();
+  const userId = input.dataset.userId;
+  if (!userId) return;
+
+  if (input.matches("[data-admin-select]")) {
+    if (input.checked) {
+      state.adminSelectedUserIds.add(userId);
+    } else {
+      state.adminSelectedUserIds.delete(userId);
+    }
+    renderAdminUsers();
+    return;
+  }
+
+  if (input.matches("[data-admin-toggle]")) {
+    updateAdminUserStatus([userId], input.checked);
   }
 });
 
 els.leaveButton.addEventListener("click", () => {
+  stopTablePolling();
   clearBotTurnTimer();
   stopThinkingTick();
   state.table = null;
@@ -135,18 +257,27 @@ els.betButton.addEventListener("click", () => sendAction("bet", Number(els.amoun
 els.raiseButton.addEventListener("click", () => sendIncreaseAction());
 els.allInButton.addEventListener("click", () => sendAction("all-in"));
 els.nextHandButton.addEventListener("click", startNextHand);
+els.seatPickerButtons.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-seat-number]");
+  if (button instanceof HTMLButtonElement) {
+    claimSeat(Number(button.dataset.seatNumber));
+  }
+});
 
 async function createTable() {
   clearBotTurnTimer();
   stopThinkingTick();
   const formData = new FormData(els.tableForm);
   const [smallBlind, bigBlind] = String(formData.get("blindPreset")).split(":").map(Number);
-  const userRole = String(formData.get("userRole") || "player");
-
-  if (requiresRolePassword(userRole) && !String(formData.get("rolePassword") || "").trim()) {
-    state.setupNotice = "Enter the Host/Admin test password before opening the table.";
+  const tableName = String(formData.get("tableName") || "").trim();
+  if (state.account?.role !== "host") {
+    state.setupNotice = "Only the Host account can create a poker table.";
     renderSetupNotice();
-    renderRolePassword();
+    return;
+  }
+  if (tableName.length < 2) {
+    state.setupNotice = "Enter a room name before opening the table.";
+    renderSetupNotice();
     return;
   }
 
@@ -154,13 +285,12 @@ async function createTable() {
   renderSetupNotice();
 
   try {
+    await ensurePlayerSession();
     state.table = await apiFetch("/api/poker/tables", {
       method: "POST",
       body: {
         playerName: formData.get("playerName"),
-        tableName: formData.get("tableName"),
-        userRole,
-        rolePassword: formData.get("rolePassword"),
+        tableName,
         mode: formData.get("mode"),
         seatCount: Number(formData.get("seatCount")),
         smallBlind,
@@ -171,10 +301,64 @@ async function createTable() {
     state.setupNotice = "";
     state.actionNotice = "";
     resetActionSoundTracking(state.table);
+    startTablePolling();
     render();
   } catch (error) {
     state.setupNotice = error.message;
     renderSetupNotice();
+  }
+}
+
+async function joinTable() {
+  clearBotTurnTimer();
+  stopThinkingTick();
+  const roomAccess = String(els.roomCodeInput.value || "").trim();
+
+  if (roomAccess.length < 2) {
+    state.setupNotice = "Enter the room name or room code.";
+    renderSetupNotice();
+    return;
+  }
+
+  state.setupNotice = "Joining table...";
+  renderSetupNotice();
+
+  try {
+    await ensurePlayerSession();
+    state.table = await apiFetch("/api/poker/tables/join", {
+      method: "POST",
+      body: { roomAccess },
+    });
+    state.setupNotice = "";
+    state.actionNotice = "";
+    resetActionSoundTracking(state.table);
+    startTablePolling();
+    render();
+  } catch (error) {
+    state.setupNotice = error.message;
+    renderSetupNotice();
+  }
+}
+
+async function claimSeat(seatNumber) {
+  if (!state.table?.name || !Number.isInteger(seatNumber)) return;
+  els.seatPickerNotice.textContent = `Claiming seat ${seatNumber}...`;
+  disableSeatPicker(true);
+
+  try {
+    state.table = await apiFetch("/api/poker/tables/join", {
+      method: "POST",
+      body: { roomName: state.table.name, seatNumber },
+    });
+    state.actionNotice = "";
+    els.seatPickerNotice.textContent = "";
+    resetActionSoundTracking(state.table);
+    render();
+  } catch (error) {
+    els.seatPickerNotice.textContent = error.message;
+    await refreshTable();
+  } finally {
+    disableSeatPicker(false);
   }
 }
 
@@ -235,8 +419,8 @@ function render() {
   if (!hasTable) {
     stopThinkingTick();
     els.topbarStats.innerHTML = "<span>Lobby</span><strong>Roles first</strong>";
+    renderLobbyAccess();
     renderRoleGuide();
-    renderRolePassword();
     return;
   }
 
@@ -245,22 +429,53 @@ function render() {
 
 function renderTable() {
   const table = state.table;
-  const human = table.players.find((player) => player.type === "human");
+  const isPlayer = table.viewerMode === "player";
+  const isSeatSelection = table.viewerMode === "seat-selection";
+  const isWaiting = table.viewerMode === "waiting";
+  const isSpectator = table.viewerMode === "spectator";
+  const human = table.players.find((player) => player.isYou);
+  const displayPlayers = table.players.filter((player) => player.type !== "open");
+  const seatLayout = buildNineSeatLayout(
+    displayPlayers,
+    table.config.seatCount,
+    human?.seat || 1,
+  );
 
   els.topbarStats.innerHTML = `<span>${escapeHtml(table.variant)} · ${escapeHtml(titleCase(table.mode))}</span><strong>${escapeHtml(table.status)}</strong>`;
   els.tableTitle.textContent = table.name;
+  els.roomCodeLabel.textContent = table.roomCode || "------";
   els.potTotal.textContent = chips(table.potTotal);
   els.centerPot.textContent = chips(table.potTotal);
   els.phaseLabel.textContent = titleCase(table.phase);
   els.roleLabel.textContent = table.roles.current?.label || titleCase(table.roles.userRole);
   els.modeLabel.textContent = titleCase(table.mode);
+  els.playerConsole.classList.toggle("is-hidden", !isPlayer);
+  els.seatPickerConsole.classList.toggle("is-hidden", !isSeatSelection);
+  els.viewerConsole.classList.toggle("is-hidden", !(isSpectator || isWaiting));
+  if (isWaiting) {
+    els.viewerEyebrow.textContent = "Waiting for a seat";
+    els.viewerTitle.textContent = "All player seats are occupied";
+    els.viewerMessage.textContent =
+      "You joined in view mode. You are next; please wait to be seated when a seat becomes available.";
+  } else {
+    els.viewerEyebrow.textContent = "View room";
+    els.viewerTitle.innerHTML = `Watching as <span id="viewerRoleLabel">${escapeHtml(titleCase(table.roles.userRole))}</span>`;
+    els.viewerMessage.textContent =
+      "You can follow the hand and table activity, but you do not occupy a seat or receive player actions.";
+  }
+  renderSeatPicker(table);
   els.tableMessage.textContent = table.message;
   els.handStatus.textContent = human?.handRank?.label || (table.isHumanTurn ? "Action on you" : "Hole cards");
   els.humanWinChance.textContent = `Win chance ${formatWinChance(human?.winChance)}`;
 
-  els.playersGrid.innerHTML = table.players
-    .map((player, index) => renderSeat(player, index, table.players.length))
-    .join("");
+  els.playersGrid.innerHTML = [
+    ...seatLayout.occupied.map(({ player, slotIndex, seatNumber }) =>
+      renderSeat(player, slotIndex, table.config.seatCount, seatNumber),
+    ),
+    ...seatLayout.open.map(({ slotIndex, seatNumber }) =>
+      renderOpenSeat(slotIndex, seatNumber),
+    ),
+  ].join("");
   els.communityRow.innerHTML = renderCommunity(table.community);
   els.humanCards.innerHTML = (human?.hole || []).map(renderCard).join("");
   els.eventLog.innerHTML = table.events.map((event) => `<li>${escapeHtml(event)}</li>`).join("");
@@ -272,79 +487,319 @@ function renderTable() {
   renderNotice();
 }
 
-function showAuthPanel(mode) {
-  state.authMode = mode;
-  els.authPanel.classList.remove("is-hidden");
-  els.authPanelTitle.textContent = mode === "signup" ? "Sign Up" : "Sign In";
-  els.authSubmitButton.textContent = mode === "signup" ? "Create Player" : "Sign In as Player";
-  els.authNotice.textContent = "Player access only for now.";
-  els.authName.value = state.account?.name || els.playerName.value || "";
+function renderSeatPicker(table) {
+  const availableSeats = Array.isArray(table.availableSeats) ? table.availableSeats : [];
+  els.seatPickerButtons.innerHTML = availableSeats
+    .map(
+      (seatNumber) =>
+        `<button class="seat-choice" type="button" data-seat-number="${seatNumber}"><span>Seat</span><strong>${seatNumber}</strong><small>Available</small></button>`,
+    )
+    .join("");
 }
 
-function applyAuthProfile() {
-  const name = String(els.authName.value || "").trim().slice(0, 24);
-  if (!name) {
-    els.authNotice.textContent = "Enter a player name.";
+function disableSeatPicker(disabled) {
+  els.seatPickerButtons.querySelectorAll("button").forEach((button) => {
+    button.disabled = disabled;
+  });
+}
+
+function buildNineSeatLayout(players, configuredSeatCount, viewerSeat = 1) {
+  const configuredSeats = Math.min(9, Math.max(2, Number(configuredSeatCount || 2)));
+  if (configuredSeats === 9) {
+    const occupiedBySeat = new Map(players.map((player) => [player.seat, player]));
+    const occupied = [];
+    const open = [];
+
+    for (let seatNumber = 1; seatNumber <= 9; seatNumber += 1) {
+      const slotIndex = (seatNumber - viewerSeat + 9) % 9;
+      const player = occupiedBySeat.get(seatNumber);
+      if (player) {
+        occupied.push({ player, slotIndex, seatNumber });
+      } else {
+        open.push({ slotIndex, seatNumber });
+      }
+    }
+    return { occupied, open };
+  }
+
+  const slotPresets = {
+    2: [0, 5],
+    3: [0, 3, 6],
+    4: [0, 2, 4, 7],
+    5: [0, 2, 3, 5, 7],
+    6: [0, 2, 3, 5, 6, 7],
+    7: [0, 1, 2, 3, 5, 6, 7],
+    8: [0, 1, 2, 3, 4, 5, 6, 7],
+    9: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+  };
+  const occupied = players.map((player) => ({
+    player,
+    slotIndex: slotPresets[configuredSeats][player.seat - 1],
+    seatNumber: player.seat,
+  }));
+  const usedSlots = new Set(occupied.map((seat) => seat.slotIndex));
+  const open = [];
+  const occupiedSeatNumbers = new Set(occupied.map((seat) => seat.seatNumber));
+
+  for (let seatNumber = 1; seatNumber <= configuredSeats; seatNumber += 1) {
+    if (!occupiedSeatNumbers.has(seatNumber)) {
+      const slotIndex = slotPresets[configuredSeats][seatNumber - 1];
+      usedSlots.add(slotIndex);
+      open.push({ slotIndex, seatNumber });
+    }
+  }
+
+  let nextOpenSeatNumber = configuredSeats + 1;
+
+  for (let slotIndex = 0; slotIndex < 9; slotIndex += 1) {
+    if (!usedSlots.has(slotIndex)) {
+      open.push({
+        slotIndex,
+        seatNumber: nextOpenSeatNumber,
+      });
+      nextOpenSeatNumber += 1;
+    }
+  }
+
+  return { occupied, open };
+}
+
+function showAuthPanel(mode) {
+  state.authMode = mode;
+  state.pendingProfileImage = null;
+  els.profilePhotoInput.value = "";
+  if (mode === "guest") {
+    els.authRole.value = "guest";
+    els.authName.value = els.playerName.value || "";
+  } else if (mode === "signup") {
+    els.authRole.value = "player";
+    els.authUserId.value = "";
+    els.authName.value = "";
+  }
+  els.authPanel.classList.remove("is-hidden");
+  els.authPanelTitle.textContent =
+    mode === "signup" ? "Create Account" : mode === "guest" ? "Guest Play" : "Sign In";
+  els.authPassword.value = "";
+  renderAuthRoleFields();
+  renderProfilePhotoPreview();
+  renderAuthRoleNotice();
+  renderRoleGuide();
+  window.requestAnimationFrame(() => {
+    const input = mode === "guest" ? els.authName : els.authUserId;
+    input.focus();
+  });
+}
+
+function renderAuthRoleFields() {
+  const selectedRole = state.authMode === "guest" ? "guest" : els.authRole.value;
+  const isSignin = state.authMode === "signin";
+  const isGuest = !isSignin && selectedRole === "guest";
+
+  els.authRoleGroup.classList.toggle("is-hidden", state.authMode !== "signup");
+  els.authUserIdGroup.classList.toggle("is-hidden", isGuest);
+  els.authNameGroup.classList.toggle("is-hidden", isSignin);
+  els.authPasswordGroup.classList.toggle("is-hidden", isGuest);
+  els.authPhotoGroup.classList.toggle("is-hidden", isSignin || isGuest);
+  els.authPassword.autocomplete = state.authMode === "signup" ? "new-password" : "current-password";
+  const reservedRole = getReservedRoleCredentials(selectedRole);
+  els.authPassword.placeholder =
+    state.authMode === "signup" && reservedRole
+      ? `${reservedRole.label} role requires password "${reservedRole.password}"`
+      : "At least 8 characters";
+  els.authPanelTitle.textContent =
+    state.authMode === "signin"
+      ? "Sign In"
+      : selectedRole === "guest"
+        ? "Guest Access"
+        : "Create Account";
+  els.authSubmitButton.textContent =
+    state.authMode === "signin"
+      ? "Sign In"
+      : selectedRole === "guest"
+        ? "Play Game"
+        : reservedRole
+          ? `Sign In as ${reservedRole.label}`
+          : "Create Account";
+
+  if (state.authMode === "signup" && reservedRole) {
+    els.authUserId.value = reservedRole.label;
+    els.authName.value = reservedRole.label;
+  } else if (state.authMode === "signup") {
+    if (["Host", "Admin"].includes(els.authUserId.value)) els.authUserId.value = "";
+    if (["Host", "Admin"].includes(els.authName.value)) els.authName.value = "";
+  }
+}
+
+function renderAuthRoleNotice() {
+  if (state.authMode === "signin") {
+    els.authNotice.textContent = "Enter the user ID and password used during signup.";
     return;
   }
 
-  state.account = {
-    name,
-    role: "player",
-    mode: state.authMode,
+  const selectedRole = state.authMode === "guest" ? "guest" : els.authRole.value;
+  const reservedRole = getReservedRoleCredentials(selectedRole);
+  if (reservedRole) {
+    els.authNotice.textContent =
+      `${reservedRole.label} requires user ID "${reservedRole.label}" and password "${reservedRole.password}".`;
+  } else if (selectedRole === "guest") {
+    els.authNotice.textContent = "Enter a player name, then start a game against the bots.";
+  } else {
+    els.authNotice.textContent = "Use a 3-24 character user ID and a password of at least 8 characters.";
+  }
+}
+
+async function applyAuthProfile() {
+  const userId = String(els.authUserId.value || "").trim();
+  const name = String(els.authName.value || "").trim().slice(0, 24);
+  const password = String(els.authPassword.value || "");
+  const selectedRole = state.authMode === "guest" ? "guest" : els.authRole.value;
+
+  if (state.authMode !== "signin" && name.length < 2) {
+    els.authNotice.textContent = "Enter a display name with at least 2 characters.";
+    return;
+  }
+
+  const routes = {
+    signin: "/api/auth/signin",
+    signup: "/api/auth/signup",
+    guest: "/api/auth/guest",
   };
-  els.playerName.value = name;
-  setSelectedRole("player");
-  els.rolePassword.value = "";
-  els.authPanel.classList.add("is-hidden");
-  els.authNotice.textContent = "";
-  state.setupNotice = state.authMode === "signup" ? "Player profile created for this session." : "Signed in as Player.";
-  renderAuthState();
-  renderRoleGuide();
-  renderRolePassword();
-  renderSetupNotice();
+  const reservedRole = getReservedRoleCredentials(selectedRole);
+  const body =
+    state.authMode === "signin"
+      ? { userId, password }
+      : state.authMode === "signup"
+        ? reservedRole
+          ? { userId, password }
+          : {
+              userId,
+              playerName: name,
+              password,
+              role: selectedRole,
+              profileImage: state.pendingProfileImage,
+            }
+        : { playerName: name, profileImage: state.pendingProfileImage };
+
+  els.authSubmitButton.disabled = true;
+  els.authNotice.textContent =
+    state.authMode === "signup"
+      ? "Creating account..."
+      : state.authMode === "guest"
+        ? "Starting guest session..."
+        : "Signing in...";
+
+  try {
+    const route = state.authMode === "signup" && reservedRole ? routes.signin : routes[state.authMode];
+    const session = await apiFetch(route, {
+      method: "POST",
+      body,
+      auth: false,
+    });
+    setAuthenticatedSession(session);
+    if (state.authMode === "guest") {
+      state.table = await apiFetch("/api/poker/tables/guest", {
+        method: "POST",
+        body: {},
+      });
+      resetActionSoundTracking(state.table);
+      startTablePolling();
+    }
+    els.authPanel.classList.add("is-hidden");
+    els.authNotice.textContent = "";
+    state.setupNotice =
+      state.authMode === "signup"
+        ? reservedRole
+          ? `${reservedRole.label} signed in.`
+          : "Account created and signed in."
+        : state.authMode === "guest"
+          ? "Guest game ready."
+          : "Signed in successfully.";
+    if (state.table) {
+      render();
+      return;
+    }
+    renderAuthState();
+    renderLobbyAccess();
+    renderRoleGuide();
+    renderSetupNotice();
+  } catch (error) {
+    els.authNotice.textContent = error.message;
+  } finally {
+    els.authSubmitButton.disabled = false;
+  }
+}
+
+function getReservedRoleCredentials(role) {
+  if (role === "host") return { label: "Host", password: "Host" };
+  if (role === "admin") return { label: "Admin", password: "Admin" };
+  return null;
 }
 
 function renderAuthState() {
   if (state.account) {
-    els.authStatus.textContent = `${state.account.name} · ${titleCase(state.account.role)}`;
+    const roleMatchesName =
+      state.account.name.trim().toLowerCase() === String(state.account.role || "").toLowerCase();
+    const accountLabel =
+      state.account.accountType === "guest"
+        ? "Guest"
+        : roleMatchesName
+          ? `@${state.account.userId}`
+          : `${titleCase(state.account.role)} · @${state.account.userId}`;
+    els.authStatus.textContent = `${state.account.name} · ${accountLabel}`;
     els.signInLink.classList.add("is-hidden");
     els.signUpLink.classList.add("is-hidden");
+    els.guestLink.classList.add("is-hidden");
     els.signOutButton.classList.remove("is-hidden");
+    els.playerName.value = state.account.name;
+    els.playerName.readOnly = true;
+    renderAvatar(els.topbarAvatar, state.account.profileImage, state.account.name);
+    els.topbarAvatar.classList.add("is-visible");
     return;
   }
 
   els.authStatus.textContent = "Not signed in";
   els.signInLink.classList.remove("is-hidden");
   els.signUpLink.classList.remove("is-hidden");
+  els.guestLink.classList.remove("is-hidden");
   els.signOutButton.classList.add("is-hidden");
+  els.playerName.readOnly = false;
+  els.topbarAvatar.classList.remove("is-visible");
+  closeProfileDialog();
 }
 
-function renderSeat(player, index, totalSeats) {
+function renderSeat(player, slotIndex, totalSeats, seatNumber) {
   const classes = ["seat"];
   if (player.isCurrent) classes.push("is-current");
   if (player.isCurrent && player.type === "bot") classes.push("is-thinking");
-  if (player.isCurrent && player.type === "human") classes.push("is-human-turn");
+  if (player.isCurrent && player.isYou) classes.push("is-human-turn");
   if (player.folded) classes.push("is-folded");
   const actionState = getSeatActionState(player);
 
   const badges = [
+    `<span class="badge seat-number">S${seatNumber}</span>`,
     player.isDealer ? '<span class="badge">D</span>' : "",
     player.isSmallBlind ? '<span class="badge blue">SB</span>' : "",
     player.isBigBlind ? '<span class="badge blue">BB</span>' : "",
   ].join("");
   const cards = player.hole.map(renderCard).join("");
-  const position = getSeatPosition(index, totalSeats);
+  const position = getSeatPosition(slotIndex, 9);
 
   return `
     <article
       class="${classes.join(" ")}"
-      data-seat-index="${index}"
+      data-seat-index="${slotIndex}"
+      data-table-seat="${seatNumber}"
       data-seat-count="${totalSeats}"
       style="--seat-x: ${position.x}%; --seat-y: ${position.y}%;"
     >
       <div class="seat-name">
-        <span>${escapeHtml(player.name)}</span>
+        <span class="seat-identity">
+          ${renderAvatarMarkup(player.profileImage, player.name)}
+          <span class="seat-player-name">
+            ${escapeHtml(player.name)}
+            ${player.isYou ? '<small class="you-label">You</small>' : ""}
+          </span>
+        </span>
         <span class="seat-badges">${badges}</span>
       </div>
       <div class="seat-meta">
@@ -363,6 +818,22 @@ function renderSeat(player, index, totalSeats) {
   `;
 }
 
+function renderOpenSeat(slotIndex, seatNumber) {
+  const position = getSeatPosition(slotIndex, 9);
+  return `
+    <div
+      class="open-seat"
+      data-seat-index="${slotIndex}"
+      data-table-seat="${seatNumber}"
+      style="--seat-x: ${position.x}%; --seat-y: ${position.y}%;"
+      aria-label="Seat ${seatNumber} open"
+    >
+      <strong>Seat ${seatNumber}</strong>
+      <span>Open</span>
+    </div>
+  `;
+}
+
 function getSeatActionState(player) {
   const rawAction = String(player.lastAction || "").trim();
   const action = rawAction.toLowerCase();
@@ -370,7 +841,7 @@ function getSeatActionState(player) {
   if (player.isCurrent) {
     return {
       className: "action-turn",
-      label: player.type === "human" ? "Your turn" : "Thinking",
+      label: player.isYou ? "Your turn" : player.type === "bot" ? "Thinking" : "Playing",
     };
   }
 
@@ -522,7 +993,7 @@ function renderShowdown(table) {
 
 function renderControls(table, human) {
   const legal = table.legalActions;
-  const canAct = table.isHumanTurn && table.status === "playing";
+  const canAct = table.isViewerTurn && table.status === "playing";
   const maxBet = Math.max(0, legal.maxBet || human?.stack || 0);
   const minAmount = Math.max(0, legal.canRaise ? legal.minRaiseTo : legal.minBet || table.config.bigBlind);
   const step = Math.max(1, table.config.smallBlind);
@@ -546,7 +1017,7 @@ function renderControls(table, human) {
   els.allInButton.disabled = !canAct || !legal.canAllIn;
   els.callButton.textContent = legal.callAmount > 0 ? `Call ${chips(legal.callAmount)}` : "Call";
   renderAmountActionLabels(table);
-  els.nextHandButton.classList.toggle("is-hidden", table.status === "playing");
+  els.nextHandButton.classList.toggle("is-hidden", table.status === "playing" || !table.isHost);
 }
 
 function sendIncreaseAction() {
@@ -792,7 +1263,7 @@ function playNoise(audio, options) {
 
 function scheduleBotTurn(table) {
   const currentPlayer = table.players[table.currentPlayerIndex];
-  const shouldRun = table.status === "playing" && currentPlayer?.type === "bot";
+  const shouldRun = table.isHost && table.status === "playing" && currentPlayer?.type === "bot";
 
   if (!shouldRun) {
     clearBotTurnTimer();
@@ -867,7 +1338,11 @@ async function runBotTurn(botKey, tableId) {
 }
 
 function renderRoleGuide() {
-  const role = new FormData(els.tableForm).get("userRole") || "player";
+  const role =
+    state.account?.role ||
+    (state.authMode === "signup" && !els.authPanel.classList.contains("is-hidden")
+      ? els.authRole.value
+      : "player");
   els.roleGuideTitle.textContent = titleCase(role);
 
   document.querySelectorAll("[data-role-card]").forEach((card) => {
@@ -875,33 +1350,456 @@ function renderRoleGuide() {
   });
 }
 
-function renderRolePassword() {
-  const role = new FormData(els.tableForm).get("userRole") || "player";
-  const needsPassword = requiresRolePassword(role);
-  els.rolePasswordGroup.classList.toggle("is-hidden", !needsPassword);
-  els.rolePassword.required = needsPassword;
-  if (!needsPassword) {
-    els.rolePassword.value = "";
+function renderLobbyAccess() {
+  const role = state.account?.role || "";
+  const isSignedIn = Boolean(state.account);
+  const isHost = role === "host";
+  const isAdmin = role === "admin";
+  const isGuest = role === "guest";
+
+  els.playerIdentityGroup.classList.toggle("is-hidden", !isSignedIn);
+  els.createTableSection.classList.toggle("is-hidden", !isHost);
+  els.joinTableSection.classList.toggle("is-hidden", !isSignedIn || isGuest);
+  const isViewerRole = isHost || isAdmin;
+  els.joinTableTitle.textContent = isViewerRole
+    ? "View an existing table"
+    : "Join an existing table";
+  els.joinTableButton.textContent = isViewerRole ? "View Room" : "Join Table";
+  els.adminPanel.classList.toggle("is-hidden", !isAdmin);
+  els.setupPanel.classList.toggle("admin-mode", isAdmin);
+  if (isAdmin && !state.adminUsersLoaded && !state.adminUsersBusy) {
+    loadAdminUsers();
+  }
+
+  if (!isSignedIn) {
+    els.setupEyebrow.textContent = "Player access";
+    els.setupTitle.textContent = "Sign in, sign up, or continue as a guest";
+  } else if (isHost) {
+    els.setupEyebrow.textContent = "Host lobby";
+    els.setupTitle.textContent = "Create a room or view an existing table";
+  } else if (isAdmin) {
+    els.setupEyebrow.textContent = "Admin access";
+    els.setupTitle.textContent = "Manage registered users or view a poker table";
+  } else {
+    els.setupEyebrow.textContent = `${titleCase(role)} access`;
+    els.setupTitle.textContent = "Enter a room name to join an existing poker table";
   }
 }
 
-function requiresRolePassword(role) {
-  return role === "host" || role === "admin";
+async function loadAdminUsers() {
+  if (state.account?.role !== "admin" || state.adminUsersBusy) return;
+
+  state.adminUsersBusy = true;
+  state.adminNotice = "Loading registered users...";
+  renderAdminUsers();
+  try {
+    const payload = await apiFetch("/api/auth/users");
+    state.adminUsers = payload.users;
+    state.adminUsersLoaded = true;
+    state.adminSelectedUserIds = new Set(
+      [...state.adminSelectedUserIds].filter((id) =>
+        state.adminUsers.some((user) => user.id === id && !user.protected),
+      ),
+    );
+    state.adminNotice = `${state.adminUsers.length} registered users.`;
+  } catch (error) {
+    state.adminNotice = error.message;
+  } finally {
+    state.adminUsersBusy = false;
+    renderAdminUsers();
+  }
 }
 
-function setSelectedRole(role) {
-  const input = els.tableForm.querySelector(`input[name="userRole"][value="${role}"]`);
-  if (input) {
-    input.checked = true;
+function renderAdminUsers() {
+  if (!els.adminUsersBody) return;
+
+  els.adminUsersBody.innerHTML = state.adminUsers
+    .map((user) => {
+      const selected = state.adminSelectedUserIds.has(user.id);
+      const statusLabel = user.active ? "Active" : "Inactive";
+      return `
+        <tr class="${user.active ? "" : "is-inactive"}">
+          <td>
+            <input
+              type="checkbox"
+              data-admin-select
+              data-user-id="${escapeHtml(user.id)}"
+              aria-label="Select ${escapeHtml(user.playerName)}"
+              ${selected ? "checked" : ""}
+              ${user.protected ? "disabled" : ""}
+            />
+          </td>
+          <td>
+            <strong>${escapeHtml(user.playerName)}</strong>
+            <small>@${escapeHtml(user.userId)}</small>
+          </td>
+          <td><span class="role-chip">${escapeHtml(titleCase(user.role))}</span></td>
+          <td><span class="status-chip ${user.active ? "is-active" : "is-inactive"}">${statusLabel}</span></td>
+          <td>
+            <label class="status-switch">
+              <input
+                type="checkbox"
+                data-admin-toggle
+                data-user-id="${escapeHtml(user.id)}"
+                aria-label="${user.active ? "Deactivate" : "Activate"} ${escapeHtml(user.playerName)}"
+                ${user.active ? "checked" : ""}
+                ${user.protected ? "disabled" : ""}
+              />
+              <span aria-hidden="true"></span>
+            </label>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  const selectableIds = state.adminUsers.filter((user) => !user.protected).map((user) => user.id);
+  const selectedCount = selectableIds.filter((id) => state.adminSelectedUserIds.has(id)).length;
+  els.adminSelectAll.checked = selectableIds.length > 0 && selectedCount === selectableIds.length;
+  els.adminSelectAll.indeterminate = selectedCount > 0 && selectedCount < selectableIds.length;
+  els.adminActivateButton.disabled = state.adminUsersBusy || selectedCount === 0;
+  els.adminDeactivateButton.disabled = state.adminUsersBusy || selectedCount === 0;
+  els.adminRefreshButton.disabled = state.adminUsersBusy;
+  els.adminNotice.textContent = state.adminNotice;
+}
+
+function updateSelectedAdminUsers(active) {
+  updateAdminUserStatus([...state.adminSelectedUserIds], active);
+}
+
+async function updateAdminUserStatus(userIds, active) {
+  if (!userIds.length || state.adminUsersBusy) {
+    state.adminNotice = "Select at least one registered user.";
+    renderAdminUsers();
+    return;
+  }
+
+  state.adminUsersBusy = true;
+  state.adminNotice = active ? "Activating selected users..." : "Deactivating selected users...";
+  renderAdminUsers();
+  try {
+    const payload = await apiFetch("/api/auth/users/status", {
+      method: "PATCH",
+      body: { userIds, active },
+    });
+    state.adminUsers = payload.users;
+    state.adminUsersLoaded = true;
+    state.adminSelectedUserIds.clear();
+    state.adminNotice = active ? "Selected users are active." : "Selected users are inactive.";
+  } catch (error) {
+    state.adminNotice = error.message;
+  } finally {
+    state.adminUsersBusy = false;
+    renderAdminUsers();
+  }
+}
+
+function loadStoredSession() {
+  return (
+    readStoredSession(localStorage, REGISTERED_SESSION_STORAGE_KEY, "account") ||
+    readStoredSession(sessionStorage, GUEST_SESSION_STORAGE_KEY, "guest")
+  );
+}
+
+function readStoredSession(storage, key, expectedType) {
+  try {
+    const stored = JSON.parse(storage.getItem(key) || "null");
+    return stored?.token && stored?.playerId && stored?.accountType === expectedType ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function accountFromSession(session) {
+  return {
+    name: session.playerName,
+    role: session.role || (session.accountType === "guest" ? "guest" : "player"),
+    accountType: session.accountType,
+    userId: session.userId,
+    profileImage: session.profileImage || null,
+  };
+}
+
+async function handleProfilePhoto() {
+  const file = els.profilePhotoInput.files?.[0];
+  if (!file) return;
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    els.authNotice.textContent = "Choose a JPG, PNG, or WebP image.";
+    els.profilePhotoInput.value = "";
+    return;
+  }
+
+  els.authNotice.textContent = "Preparing photo...";
+  try {
+    state.pendingProfileImage = await resizeProfilePhoto(file);
+    renderProfilePhotoPreview();
+    renderAuthRoleNotice();
+  } catch (error) {
+    state.pendingProfileImage = null;
+    els.profilePhotoInput.value = "";
+    els.authNotice.textContent = error.message;
+  }
+}
+
+function toggleProfileDialog() {
+  if (!state.account) return;
+  if (els.profileDialog.classList.contains("is-hidden")) {
+    openProfileDialog();
+  } else {
+    closeProfileDialog();
+  }
+}
+
+function openProfileDialog() {
+  state.profileDraftImage = state.account.profileImage || null;
+  els.profileDisplayName.value = state.account.name;
+  els.profileEditPhotoInput.value = "";
+  els.profileNotice.textContent = "";
+  renderProfileEditPreview();
+  els.profileDialog.classList.remove("is-hidden");
+  els.topbarAvatar.setAttribute("aria-expanded", "true");
+  window.requestAnimationFrame(() => els.profileDisplayName.focus());
+}
+
+function closeProfileDialog() {
+  closePhotoLightbox();
+  els.profileDialog.classList.add("is-hidden");
+  els.topbarAvatar.setAttribute("aria-expanded", "false");
+  els.profileNotice.textContent = "";
+}
+
+async function handleProfileEditPhoto() {
+  const file = els.profileEditPhotoInput.files?.[0];
+  if (!file) return;
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    els.profileNotice.textContent = "Choose a JPG, PNG, or WebP image.";
+    els.profileEditPhotoInput.value = "";
+    return;
+  }
+
+  els.profileNotice.textContent = "Preparing photo...";
+  try {
+    state.profileDraftImage = await resizeProfilePhoto(file);
+    renderProfileEditPreview();
+    els.profileNotice.textContent = "";
+  } catch (error) {
+    els.profileEditPhotoInput.value = "";
+    els.profileNotice.textContent = error.message;
+  }
+}
+
+async function saveProfile() {
+  const playerName = String(els.profileDisplayName.value || "").trim().slice(0, 24);
+  if (playerName.length < 2) {
+    els.profileNotice.textContent = "Display name must be at least 2 characters.";
+    return;
+  }
+
+  els.profileSaveButton.disabled = true;
+  els.profileNotice.textContent = "Saving profile...";
+  try {
+    const session = await apiFetch("/api/auth/profile", {
+      method: "PATCH",
+      body: { playerName, profileImage: state.profileDraftImage },
+    });
+    setAuthenticatedSession(session);
+    if (state.table) {
+      state.table = await apiFetch(`/api/poker/tables/${state.table.id}`);
+    }
+    state.setupNotice = "Profile updated.";
+    render();
+    closeProfileDialog();
+  } catch (error) {
+    els.profileNotice.textContent = error.message;
+  } finally {
+    els.profileSaveButton.disabled = false;
+  }
+}
+
+function renderProfileEditPreview() {
+  renderAvatar(els.profileEditPreview, state.profileDraftImage, els.profileDisplayName.value || "Player");
+  els.profileEditRemoveButton.classList.toggle("is-hidden", !state.profileDraftImage);
+  els.profileEditPreview.classList.toggle("can-enlarge", Boolean(state.profileDraftImage));
+  els.profileEditPreview.disabled = !state.profileDraftImage;
+}
+
+function openPhotoLightbox() {
+  if (!state.profileDraftImage) return;
+  els.photoLightboxImage.innerHTML = `<img src="${escapeHtml(state.profileDraftImage)}" alt="Profile photo for ${escapeHtml(els.profileDisplayName.value || "player")}" />`;
+  els.photoLightboxName.textContent = els.profileDisplayName.value || "Profile photo";
+  els.photoLightbox.classList.remove("is-hidden");
+  els.photoLightboxClose.focus();
+}
+
+function closePhotoLightbox() {
+  els.photoLightbox.classList.add("is-hidden");
+  els.photoLightboxImage.innerHTML = "";
+}
+
+function resizeProfilePhoto(file) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    const objectUrl = URL.createObjectURL(file);
+
+    image.onload = () => {
+      const size = Math.min(image.naturalWidth, image.naturalHeight);
+      const sourceX = (image.naturalWidth - size) / 2;
+      const sourceY = (image.naturalHeight - size) / 2;
+      const canvas = document.createElement("canvas");
+      canvas.width = 256;
+      canvas.height = 256;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, sourceX, sourceY, size, size, 0, 0, 256, 256);
+      URL.revokeObjectURL(objectUrl);
+      resolve(canvas.toDataURL("image/jpeg", 0.82));
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("That photo could not be read."));
+    };
+    image.src = objectUrl;
+  });
+}
+
+function renderProfilePhotoPreview() {
+  renderAvatar(
+    els.profilePhotoPreview,
+    state.pendingProfileImage,
+    els.authName.value || els.authUserId.value || "Player",
+  );
+  els.removeProfilePhotoButton.classList.toggle("is-hidden", !state.pendingProfileImage);
+}
+
+function renderAvatar(element, profileImage, name) {
+  element.innerHTML = renderAvatarContent(profileImage, name);
+  element.classList.toggle("has-photo", Boolean(profileImage));
+}
+
+function renderAvatarMarkup(profileImage, name) {
+  return `<span class="profile-avatar seat-avatar ${profileImage ? "has-photo" : ""}" aria-hidden="true">${renderAvatarContent(profileImage, name)}</span>`;
+}
+
+function renderAvatarContent(profileImage, name) {
+  if (profileImage) {
+    return `<img src="${escapeHtml(profileImage)}" alt="" />`;
+  }
+  const initial = String(name || "P").trim().charAt(0).toUpperCase() || "P";
+  return `<span class="profile-avatar-fallback">${escapeHtml(initial)}</span>`;
+}
+
+function setAuthenticatedSession(session) {
+  clearStoredSession();
+  state.session = session;
+  state.account = accountFromSession(session);
+  const storage = session.accountType === "account" ? localStorage : sessionStorage;
+  const key =
+    session.accountType === "account" ? REGISTERED_SESSION_STORAGE_KEY : GUEST_SESSION_STORAGE_KEY;
+  storage.setItem(key, JSON.stringify(session));
+}
+
+function clearStoredSession() {
+  localStorage.removeItem(REGISTERED_SESSION_STORAGE_KEY);
+  sessionStorage.removeItem(GUEST_SESSION_STORAGE_KEY);
+  sessionStorage.removeItem("pokerPlayerSession");
+}
+
+async function signOut() {
+  if (state.session?.token) {
+    try {
+      await apiFetch("/api/auth/signout", { method: "POST", body: {} });
+    } catch {
+      // Local sign-out still succeeds if the server session has already expired.
+    }
+  }
+
+  stopTablePolling();
+  clearBotTurnTimer();
+  stopThinkingTick();
+  closeProfileDialog();
+  clearStoredSession();
+  state.table = null;
+  state.account = null;
+  state.session = null;
+  state.adminUsers = [];
+  state.adminSelectedUserIds.clear();
+  state.adminUsersLoaded = false;
+  state.adminNotice = "";
+  state.setupNotice = "Signed out.";
+  state.actionNotice = "";
+  render();
+}
+
+async function ensurePlayerSession() {
+  if (state.session?.token) {
+    return state.session;
+  }
+
+  showAuthPanel("guest");
+  throw new Error("Sign in, create an account, or continue as a guest first.");
+}
+
+async function validateStoredSession() {
+  if (!state.session?.token) return;
+
+  try {
+    const session = await apiFetch("/api/auth/session");
+    setAuthenticatedSession(session);
+    renderAuthState();
+    renderLobbyAccess();
+  } catch {
+    clearStoredSession();
+    state.account = null;
+    state.session = null;
+    state.setupNotice = "Your previous session expired. Sign in again or use guest mode.";
+    render();
+  }
+}
+
+function startTablePolling() {
+  stopTablePolling();
+  state.tablePollTimer = window.setInterval(refreshTable, TABLE_POLL_MS);
+}
+
+function stopTablePolling() {
+  if (state.tablePollTimer) {
+    window.clearInterval(state.tablePollTimer);
+  }
+  state.tablePollTimer = null;
+  state.tablePollBusy = false;
+}
+
+async function refreshTable() {
+  if (!state.table || state.tablePollBusy || state.botTurnBusy) {
+    return;
+  }
+
+  const tableId = state.table.id;
+  state.tablePollBusy = true;
+  try {
+    const table = await apiFetch(`/api/poker/tables/${tableId}`);
+    if (state.table?.id === tableId) {
+      state.table = table;
+      render();
+    }
+  } catch (error) {
+    state.actionNotice = error.message;
+    renderNotice();
+  } finally {
+    state.tablePollBusy = false;
   }
 }
 
 async function apiFetch(url, options = {}) {
+  const headers = {
+    "Content-Type": "application/json",
+  };
+  if (options.auth !== false && state.session?.token) {
+    headers.Authorization = `Bearer ${state.session.token}`;
+  }
+
   const response = await fetch(url, {
     method: options.method || "GET",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers,
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
   const payload = await response.json();
@@ -939,3 +1837,4 @@ function escapeHtml(value) {
 }
 
 render();
+validateStoredSession();
