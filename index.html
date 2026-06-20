@@ -28,7 +28,11 @@
             >
               <span class="profile-avatar-fallback">P</span>
             </button>
-            <span class="auth-status" id="authStatus">Not signed in</span>
+            <div class="profile-summary is-hidden" id="profileSummary" aria-label="Signed in profile">
+              <span class="auth-status" id="authStatus">Not signed in</span>
+              <span class="profile-summary-meta" id="profileSummaryMeta">Choose a role</span>
+              <span class="profile-summary-stats" id="profileSummaryStats">0 won · 0 played</span>
+            </div>
             <button class="link-button" id="signInLink" type="button">Sign In</button>
             <button class="link-button" id="signUpLink" type="button">Sign Up</button>
             <button class="link-button" id="guestLink" type="button">Guest</button>
@@ -58,6 +62,14 @@
                 <h2 id="welcomeTitle">Welcome to the Poker Room</h2>
                 <p id="setupTitle">Sign in, create an account, or continue as a guest.</p>
               </div>
+            </section>
+
+            <section class="role-home" id="roleHome" aria-label="Current role workspace">
+              <div class="role-home-head">
+                <span class="eyebrow" id="roleHomeEyebrow">Workspace</span>
+                <strong id="roleHomeTitle">Choose how you want to enter</strong>
+              </div>
+              <div class="role-home-grid" id="roleHomeGrid"></div>
             </section>
 
             <section class="auth-panel is-hidden" id="authPanel" aria-label="Account form">
@@ -288,6 +300,17 @@
 
               <div class="admin-summary" id="adminSummary" aria-label="Registered user summary"></div>
               <div class="admin-role-filters" id="adminRoleFilters" aria-label="Filter users by role"></div>
+
+              <label class="admin-search">
+                Search users
+                <input
+                  id="adminUserSearch"
+                  type="search"
+                  maxlength="40"
+                  autocomplete="off"
+                  placeholder="Display name or user id"
+                />
+              </label>
 
               <div class="admin-bulk-actions">
                 <label class="admin-select-all">

@@ -3,6 +3,9 @@
 const els = {
   topbarStats: document.querySelector("#topbarStats"),
   authStatus: document.querySelector("#authStatus"),
+  profileSummary: document.querySelector("#profileSummary"),
+  profileSummaryMeta: document.querySelector("#profileSummaryMeta"),
+  profileSummaryStats: document.querySelector("#profileSummaryStats"),
   topbarAvatar: document.querySelector("#topbarAvatar"),
   signInLink: document.querySelector("#signInLink"),
   signUpLink: document.querySelector("#signUpLink"),
@@ -47,6 +50,10 @@ const els = {
   setupNotice: document.querySelector("#setupNotice"),
   setupEyebrow: document.querySelector("#setupEyebrow"),
   setupTitle: document.querySelector("#setupTitle"),
+  roleHome: document.querySelector("#roleHome"),
+  roleHomeEyebrow: document.querySelector("#roleHomeEyebrow"),
+  roleHomeTitle: document.querySelector("#roleHomeTitle"),
+  roleHomeGrid: document.querySelector("#roleHomeGrid"),
   leaderboardPanel: document.querySelector("#leaderboardPanel"),
   leaderboardList: document.querySelector("#leaderboardList"),
   rankingsRefreshButton: document.querySelector("#rankingsRefreshButton"),
@@ -73,6 +80,7 @@ const els = {
   adminDeactivateButton: document.querySelector("#adminDeactivateButton"),
   adminSummary: document.querySelector("#adminSummary"),
   adminRoleFilters: document.querySelector("#adminRoleFilters"),
+  adminUserSearch: document.querySelector("#adminUserSearch"),
   adminUsersBody: document.querySelector("#adminUsersBody"),
   adminNotice: document.querySelector("#adminNotice"),
   openTableButton: document.querySelector("#openTableButton"),
@@ -132,6 +140,53 @@ const CLIENT_ROLE_PERMISSIONS = {
   host: ["create_cash_table", "create_tournament", "view_table", "view_own_tables", "close_own_table"],
   admin: ["view_table", "manage_users", "view_diagnostics"],
 };
+const ROLE_HOME_CONTENT = {
+  guest: {
+    eyebrow: "Guest practice",
+    title: "Practice against bot seats",
+    cards: [
+      ["Mode", "Masked or unmasked", "Pick visibility before Play Game"],
+      ["Table", "Bot practice", "Temporary room with virtual chips"],
+      ["Profile", "Optional photo", "Saved only for this guest session"],
+    ],
+  },
+  player: {
+    eyebrow: "Player lobby",
+    title: "Find a table and pick your seat",
+    cards: [
+      ["Tables", "Cash and private rooms", "Join from lobby cards or room code"],
+      ["Tournaments", "Active and waiting", "Click Join Tournament and choose a seat"],
+      ["Profile", "Stats and photo", "Hands played and wins stay visible"],
+    ],
+  },
+  host: {
+    eyebrow: "Host dashboard",
+    title: "Create rooms and keep them active",
+    cards: [
+      ["Create", "Cash or tournament", "Open now or Create & Stay in lobby"],
+      ["Manage", "Active rooms", "View room codes, seats, waiting players"],
+      ["Control", "Close tables", "Hosts watch and manage without taking seats"],
+    ],
+  },
+  admin: {
+    eyebrow: "Admin dashboard",
+    title: "Manage account access",
+    cards: [
+      ["Users", "Active and inactive", "Filter by role and status"],
+      ["Access", "Bulk controls", "Activate or deactivate selected users"],
+      ["View", "Table observer", "Admins can view rooms without seats"],
+    ],
+  },
+  visitor: {
+    eyebrow: "Role workspace",
+    title: "Choose how you want to enter",
+    cards: [
+      ["Guest", "Practice quickly", "Masked or unmasked bot game"],
+      ["Player", "Join real rooms", "Cash tables and tournaments"],
+      ["Host/Admin", "Run the room", "Create tables or manage access"],
+    ],
+  },
+};
 const storedSession = loadStoredSession();
 
 const state = {
@@ -158,6 +213,7 @@ const state = {
   adminUsersLoaded: false,
   adminNotice: "",
   adminRoleFilter: "all",
+  adminSearchTerm: "",
   pendingProfileImage: null,
   profileDraftImage: null,
   hostTables: [],
@@ -284,7 +340,7 @@ els.roomCodeInput.addEventListener("input", () => {
 });
 els.adminRefreshButton.addEventListener("click", loadAdminUsers);
 els.adminSelectAll.addEventListener("change", () => {
-  const selectableUsers = state.adminUsers.filter((user) => !user.protected);
+  const selectableUsers = getFilteredAdminUsers().filter((user) => !user.protected);
   state.adminSelectedUserIds = els.adminSelectAll.checked
     ? new Set(selectableUsers.map((user) => user.id))
     : new Set();
@@ -299,6 +355,11 @@ els.adminRoleFilters.addEventListener("click", (event) => {
     state.adminSelectedUserIds.clear();
     renderAdminUsers();
   }
+});
+els.adminUserSearch.addEventListener("input", () => {
+  state.adminSearchTerm = els.adminUserSearch.value.trim().toLowerCase();
+  state.adminSelectedUserIds.clear();
+  renderAdminUsers();
 });
 els.adminUsersBody.addEventListener("change", (event) => {
   const input = event.target;
@@ -464,14 +525,32 @@ function renderHostTables() {
   els.hostRoomsNotice.textContent = state.hostRoomsNotice;
   els.hostRoomsRefreshButton.disabled = state.hostTablesBusy;
   renderHostDashboardStats();
+  if (!state.hostTables.length) {
+    els.hostRoomList.innerHTML = renderEmptyState(
+      state.hostTablesBusy ? "Loading active rooms" : "No active rooms",
+      state.hostTablesBusy
+        ? "Refreshing the Host dashboard."
+        : "Create a cash game or tournament to see it here.",
+    );
+    return;
+  }
   els.hostRoomList.innerHTML = state.hostTables
     .map(
-      (table) => `
-        <article class="host-room-item">
+      (table) => {
+        const isTournament = table.gameType === "tournament";
+        const seatState = tableSeatState({ ...table, joined: false, waitingForSeat: false });
+        return `
+        <article class="host-room-item ${table.openSeats === 0 ? "is-full" : ""}">
           <div class="host-room-main">
             <div class="host-room-title">
-              <strong>${escapeHtml(table.name)}</strong>
-              <span class="status-chip ${table.status === "waiting" ? "is-waiting" : "is-active"}">${escapeHtml(titleCase(table.status))}</span>
+              <div>
+                <div class="card-badges">
+                  <span class="type-chip ${isTournament ? "is-tournament" : "is-cash"}">${isTournament ? "Tournament" : "Cash"}</span>
+                  <span class="status-chip ${table.status === "waiting" ? "is-waiting" : "is-active"}">${escapeHtml(titleCase(table.status))}</span>
+                  <span class="seat-state-chip ${seatState.className}">${escapeHtml(seatState.label)}</span>
+                </div>
+                <strong>${escapeHtml(table.name)}</strong>
+              </div>
             </div>
             <span>${renderHostTableStructure(table)}</span>
             <div class="host-room-metrics">
@@ -486,7 +565,8 @@ function renderHostTables() {
             <button class="danger-button" type="button" data-host-close="${escapeHtml(table.id)}">Close</button>
           </div>
         </article>
-      `,
+      `;
+      },
     )
     .join("");
 }
@@ -579,14 +659,19 @@ function renderTournaments() {
           : isFull
             ? "Join Waitlist"
             : "Join Tournament";
+      const seatState = tableSeatState(tournament);
       return `
-        <article class="tournament-card">
+        <article class="tournament-card ${isFull ? "is-full" : ""}">
           <div class="tournament-card-head">
             <div>
-              <span class="status-chip ${tournament.status === "active" ? "is-active" : "is-waiting"}">${escapeHtml(titleCase(tournament.status))}</span>
+              <div class="card-badges">
+                <span class="type-chip is-tournament">Tournament</span>
+                <span class="status-chip ${tournament.status === "active" ? "is-active" : "is-waiting"}">${escapeHtml(titleCase(tournament.status))}</span>
+                <span class="seat-state-chip ${seatState.className}">${escapeHtml(seatState.label)}</span>
+              </div>
               <h3>${escapeHtml(tournament.name)}</h3>
             </div>
-            <strong>${chips(level.smallBlind)} / ${chips(level.bigBlind)}</strong>
+            <strong><small>Blinds</small>${chips(level.smallBlind)} / ${chips(level.bigBlind)}</strong>
           </div>
           <div class="tournament-card-stats">
             <span><small>Level</small><strong>${level.level}</strong></span>
@@ -600,6 +685,15 @@ function renderTournaments() {
       `;
     })
     .join("");
+  if (!cashCards && !tournamentCards) {
+    els.tournamentList.innerHTML = renderEmptyState(
+      state.tournamentsBusy ? "Loading player tables" : "No tables available",
+      state.tournamentsBusy
+        ? "Checking cash tables and tournaments."
+        : "Ask a Host to create a room, then refresh this lobby.",
+    );
+    return;
+  }
   els.tournamentList.innerHTML = `
     ${cashCards ? `<div class="player-lobby-group"><span class="eyebrow">Cash and private tables</span>${cashCards}</div>` : ""}
     ${tournamentCards ? `<div class="player-lobby-group"><span class="eyebrow">Tournaments</span>${tournamentCards}</div>` : ""}
@@ -615,14 +709,19 @@ function renderCashTableCard(table) {
       : isFull
         ? "Join Waitlist"
         : "Join Table";
+  const seatState = tableSeatState(table);
   return `
-    <article class="tournament-card">
+    <article class="tournament-card ${isFull ? "is-full" : ""}">
       <div class="tournament-card-head">
         <div>
-          <span class="status-chip ${table.status === "active" ? "is-active" : "is-waiting"}">${escapeHtml(titleCase(table.status))}</span>
+          <div class="card-badges">
+            <span class="type-chip is-cash">Cash</span>
+            <span class="status-chip ${table.status === "active" ? "is-active" : "is-waiting"}">${escapeHtml(titleCase(table.status))}</span>
+            <span class="seat-state-chip ${seatState.className}">${escapeHtml(seatState.label)}</span>
+          </div>
           <h3>${escapeHtml(table.name)}</h3>
         </div>
-        <strong>${chips(table.smallBlind)} / ${chips(table.bigBlind)}</strong>
+        <strong><small>Blinds</small>${chips(table.smallBlind)} / ${chips(table.bigBlind)}</strong>
       </div>
       <div class="tournament-card-stats">
         <span><small>Code</small><strong>${escapeHtml(table.roomCode)}</strong></span>
@@ -634,6 +733,13 @@ function renderCashTableCard(table) {
       <button class="primary-action" type="button" data-player-table-join="${escapeHtml(table.id)}">${buttonLabel}</button>
     </article>
   `;
+}
+
+function tableSeatState(table) {
+  if (table.joined) return { label: "Joined", className: "is-joined" };
+  if (table.waitingForSeat) return { label: "Seat pending", className: "is-pending" };
+  if (table.openSeats === 0) return { label: "Full", className: "is-full" };
+  return { label: `${table.openSeats} open`, className: "is-open" };
 }
 
 async function joinTournament(tableId) {
@@ -903,12 +1009,36 @@ function formatTournamentClock(seconds) {
 
 function renderSeatPicker(table) {
   const availableSeats = Array.isArray(table.availableSeats) ? table.availableSeats : [];
-  els.seatPickerButtons.innerHTML = availableSeats
-    .map(
-      (seatNumber) =>
-        `<button class="seat-choice" type="button" data-seat-number="${seatNumber}"><span>Seat</span><strong>${seatNumber}</strong><small>Available</small></button>`,
-    )
-    .join("");
+  const availableSeatSet = new Set(availableSeats);
+  const seatCount = Math.min(9, Math.max(2, Number(table.config?.seatCount || 9)));
+  const occupiedBySeat = new Map(
+    (table.players || [])
+      .filter((player) => player.type !== "open" && Number.isInteger(player.seat))
+      .map((player) => [player.seat, player]),
+  );
+  const seats = Array.from({ length: seatCount }, (_, index) => {
+    const seatNumber = index + 1;
+    const position = getSeatPosition(index, seatCount);
+    const player = occupiedBySeat.get(seatNumber);
+    const isAvailable = availableSeatSet.has(seatNumber);
+    const label = player ? player.name : isAvailable ? "Available" : "Locked";
+    const className = isAvailable ? "is-available" : player ? "is-occupied" : "is-locked";
+    const content = `<span>Seat ${seatNumber}</span><strong>${escapeHtml(label)}</strong><small>${isAvailable ? "Pick seat" : player ? "Occupied" : "Unavailable"}</small>`;
+
+    return isAvailable
+      ? `<button class="seat-map-node ${className}" type="button" data-seat-number="${seatNumber}" style="--seat-x: ${position.x}%; --seat-y: ${position.y}%;">${content}</button>`
+      : `<span class="seat-map-node ${className}" style="--seat-x: ${position.x}%; --seat-y: ${position.y}%;">${content}</span>`;
+  }).join("");
+
+  els.seatPickerButtons.innerHTML = `
+    <div class="seat-picker-map" aria-label="Seat map">
+      <div class="seat-picker-felt">
+        <span>Choose seat</span>
+        <strong>${availableSeats.length} open</strong>
+      </div>
+      ${seats}
+    </div>
+  `;
 }
 
 function disableSeatPicker(disabled) {
@@ -1163,7 +1293,11 @@ function renderAuthState() {
         : roleMatchesName
           ? `@${state.account.userId}`
           : `${titleCase(state.account.role)} · @${state.account.userId}`;
-    els.authStatus.textContent = `${state.account.name} · ${accountLabel}`;
+    const stats = state.session?.stats || {};
+    els.authStatus.textContent = state.account.name;
+    els.profileSummaryMeta.textContent = accountLabel;
+    els.profileSummaryStats.textContent = `${stats.handsWon || 0} won · ${stats.handsPlayed || 0} played`;
+    els.profileSummary.classList.remove("is-hidden");
     els.signInLink.classList.add("is-hidden");
     els.signUpLink.classList.add("is-hidden");
     els.guestLink.classList.add("is-hidden");
@@ -1176,6 +1310,9 @@ function renderAuthState() {
   }
 
   els.authStatus.textContent = "Not signed in";
+  els.profileSummaryMeta.textContent = "Choose a role";
+  els.profileSummaryStats.textContent = "0 won · 0 played";
+  els.profileSummary.classList.add("is-hidden");
   els.signInLink.classList.remove("is-hidden");
   els.signUpLink.classList.remove("is-hidden");
   els.guestLink.classList.remove("is-hidden");
@@ -1777,6 +1914,7 @@ function renderLobbyAccess() {
   const isPlayer = canCurrentUser("join_tournament");
   const canJoinOrViewTables = canCurrentUser("join_cash_table") || canCurrentUser("view_table");
   renderTournamentCreationOptions();
+  renderRoleHome(role || "visitor");
 
   els.playerIdentityGroup.classList.toggle("is-hidden", !isSignedIn);
   els.createTableSection.classList.toggle("is-hidden", !isHost);
@@ -1818,6 +1956,25 @@ function renderLobbyAccess() {
   }
 }
 
+function renderRoleHome(role) {
+  if (!els.roleHomeGrid) return;
+  const content = ROLE_HOME_CONTENT[role] || ROLE_HOME_CONTENT.visitor;
+  els.roleHome.dataset.role = role;
+  els.roleHomeEyebrow.textContent = content.eyebrow;
+  els.roleHomeTitle.textContent = content.title;
+  els.roleHomeGrid.innerHTML = content.cards
+    .map(
+      ([label, title, detail]) => `
+        <article class="role-home-card">
+          <span>${escapeHtml(label)}</span>
+          <strong>${escapeHtml(title)}</strong>
+          <small>${escapeHtml(detail)}</small>
+        </article>
+      `,
+    )
+    .join("");
+}
+
 async function loadRankings() {
   if (state.rankingsBusy) return;
   state.rankingsBusy = true;
@@ -1839,6 +1996,15 @@ async function loadRankings() {
 function renderRankings() {
   els.rankingsRefreshButton.disabled = state.rankingsBusy;
   els.rankingsNotice.textContent = state.rankingsNotice;
+  if (!state.rankings.length) {
+    els.leaderboardList.innerHTML = renderEmptyState(
+      state.rankingsBusy ? "Loading rankings" : "No ranked hands yet",
+      state.rankingsBusy
+        ? "Refreshing session leaderboard."
+        : "Completed hands will appear here with wins and hands played.",
+    );
+    return;
+  }
   els.leaderboardList.innerHTML = state.rankings
     .map(
       (player) => `
@@ -1900,7 +2066,8 @@ function renderAdminUsers() {
   renderAdminSummary();
   const visibleUsers = getFilteredAdminUsers();
 
-  els.adminUsersBody.innerHTML = visibleUsers
+  els.adminUsersBody.innerHTML = visibleUsers.length
+    ? visibleUsers
     .map((user) => {
       const selected = state.adminSelectedUserIds.has(user.id);
       const statusLabel = user.active ? "Active" : "Inactive";
@@ -1942,7 +2109,11 @@ function renderAdminUsers() {
         </tr>
       `;
     })
-    .join("");
+    .join("")
+    : `<tr><td colspan="5">${renderEmptyState(
+        state.adminUsersBusy ? "Loading users" : "No users match",
+        state.adminUsersBusy ? "Refreshing registered accounts." : "Change the role filter or search text.",
+      )}</td></tr>`;
 
   const selectableIds = visibleUsers.filter((user) => !user.protected).map((user) => user.id);
   const selectedCount = selectableIds.filter((id) => state.adminSelectedUserIds.has(id)).length;
@@ -1997,13 +2168,26 @@ function renderAdminSummary() {
 }
 
 function getFilteredAdminUsers() {
-  if (state.adminRoleFilter === "inactive") {
-    return state.adminUsers.filter((user) => !user.active);
-  }
-  if (["admin", "host", "player"].includes(state.adminRoleFilter)) {
-    return state.adminUsers.filter((user) => user.role === state.adminRoleFilter);
-  }
-  return state.adminUsers;
+  const filteredByRole =
+    state.adminRoleFilter === "inactive"
+      ? state.adminUsers.filter((user) => !user.active)
+      : ["admin", "host", "player"].includes(state.adminRoleFilter)
+        ? state.adminUsers.filter((user) => user.role === state.adminRoleFilter)
+        : state.adminUsers;
+  if (!state.adminSearchTerm) return filteredByRole;
+  return filteredByRole.filter((user) => {
+    const haystack = `${user.playerName} ${user.userId} ${user.role}`.toLowerCase();
+    return haystack.includes(state.adminSearchTerm);
+  });
+}
+
+function renderEmptyState(title, detail) {
+  return `
+    <article class="empty-state">
+      <strong>${escapeHtml(title)}</strong>
+      <span>${escapeHtml(detail)}</span>
+    </article>
+  `;
 }
 
 function updateSelectedAdminUsers(active) {
@@ -2295,6 +2479,8 @@ async function signOut() {
   state.adminSelectedUserIds.clear();
   state.adminUsersLoaded = false;
   state.adminNotice = "";
+  state.adminSearchTerm = "";
+  if (els.adminUserSearch) els.adminUserSearch.value = "";
   state.hostTables = [];
   state.hostTablesLoaded = false;
   state.hostRoomsNotice = "";
