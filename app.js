@@ -23,6 +23,7 @@ const els = {
   authPasswordGroup: document.querySelector("#authPasswordGroup"),
   authPassword: document.querySelector("#authPassword"),
   authPhotoGroup: document.querySelector("#authPhotoGroup"),
+  guestPracticeOptions: document.querySelector("#guestPracticeOptions"),
   profilePhotoInput: document.querySelector("#profilePhotoInput"),
   profilePhotoPreview: document.querySelector("#profilePhotoPreview"),
   removeProfilePhotoButton: document.querySelector("#removeProfilePhotoButton"),
@@ -34,6 +35,8 @@ const els = {
   profileEditRemoveButton: document.querySelector("#profileEditRemoveButton"),
   profileSaveButton: document.querySelector("#profileSaveButton"),
   profileNotice: document.querySelector("#profileNotice"),
+  profileHandsPlayed: document.querySelector("#profileHandsPlayed"),
+  profileHandsWon: document.querySelector("#profileHandsWon"),
   photoLightbox: document.querySelector("#photoLightbox"),
   photoLightboxBackdrop: document.querySelector("#photoLightboxBackdrop"),
   photoLightboxClose: document.querySelector("#photoLightboxClose"),
@@ -44,8 +47,23 @@ const els = {
   setupNotice: document.querySelector("#setupNotice"),
   setupEyebrow: document.querySelector("#setupEyebrow"),
   setupTitle: document.querySelector("#setupTitle"),
+  leaderboardPanel: document.querySelector("#leaderboardPanel"),
+  leaderboardList: document.querySelector("#leaderboardList"),
+  rankingsRefreshButton: document.querySelector("#rankingsRefreshButton"),
+  rankingsNotice: document.querySelector("#rankingsNotice"),
   playerIdentityGroup: document.querySelector("#playerIdentityGroup"),
   createTableSection: document.querySelector("#createTableSection"),
+  tournamentOptions: document.querySelector("#tournamentOptions"),
+  createStayButton: document.querySelector("#createStayButton"),
+  hostRoomsSection: document.querySelector("#hostRoomsSection"),
+  hostDashboardStats: document.querySelector("#hostDashboardStats"),
+  hostRoomsRefreshButton: document.querySelector("#hostRoomsRefreshButton"),
+  hostRoomList: document.querySelector("#hostRoomList"),
+  hostRoomsNotice: document.querySelector("#hostRoomsNotice"),
+  tournamentLobbySection: document.querySelector("#tournamentLobbySection"),
+  tournamentsRefreshButton: document.querySelector("#tournamentsRefreshButton"),
+  tournamentList: document.querySelector("#tournamentList"),
+  tournamentsNotice: document.querySelector("#tournamentsNotice"),
   joinTableSection: document.querySelector("#joinTableSection"),
   joinTableTitle: document.querySelector("#joinTableTitle"),
   adminPanel: document.querySelector("#adminPanel"),
@@ -53,6 +71,8 @@ const els = {
   adminSelectAll: document.querySelector("#adminSelectAll"),
   adminActivateButton: document.querySelector("#adminActivateButton"),
   adminDeactivateButton: document.querySelector("#adminDeactivateButton"),
+  adminSummary: document.querySelector("#adminSummary"),
+  adminRoleFilters: document.querySelector("#adminRoleFilters"),
   adminUsersBody: document.querySelector("#adminUsersBody"),
   adminNotice: document.querySelector("#adminNotice"),
   openTableButton: document.querySelector("#openTableButton"),
@@ -75,6 +95,12 @@ const els = {
   phaseLabel: document.querySelector("#phaseLabel"),
   roleLabel: document.querySelector("#roleLabel"),
   modeLabel: document.querySelector("#modeLabel"),
+  tournamentBanner: document.querySelector("#tournamentBanner"),
+  tournamentLevel: document.querySelector("#tournamentLevel"),
+  tournamentBlinds: document.querySelector("#tournamentBlinds"),
+  tournamentClock: document.querySelector("#tournamentClock"),
+  tournamentNextBlinds: document.querySelector("#tournamentNextBlinds"),
+  tournamentNotice: document.querySelector("#tournamentNotice"),
   roleGuideTitle: document.querySelector("#roleGuideTitle"),
   leaveButton: document.querySelector("#leaveButton"),
   playersGrid: document.querySelector("#playersGrid"),
@@ -100,6 +126,12 @@ const els = {
 
 const REGISTERED_SESSION_STORAGE_KEY = "pokerRegisteredSessionV1";
 const GUEST_SESSION_STORAGE_KEY = "pokerGuestSessionV1";
+const CLIENT_ROLE_PERMISSIONS = {
+  guest: ["practice_with_bots", "choose_practice_visibility", "play_hand", "update_guest_profile"],
+  player: ["join_cash_table", "join_tournament", "claim_seat", "play_hand", "view_rankings", "update_profile"],
+  host: ["create_cash_table", "create_tournament", "view_table", "view_own_tables", "close_own_table"],
+  admin: ["view_table", "manage_users", "view_diagnostics"],
+};
 const storedSession = loadStoredSession();
 
 const state = {
@@ -125,13 +157,31 @@ const state = {
   adminUsersBusy: false,
   adminUsersLoaded: false,
   adminNotice: "",
+  adminRoleFilter: "all",
   pendingProfileImage: null,
   profileDraftImage: null,
+  hostTables: [],
+  hostTablesBusy: false,
+  hostTablesLoaded: false,
+  hostRoomsNotice: "",
+  tournaments: [],
+  tournamentsBusy: false,
+  tournamentsLoaded: false,
+  tournamentsNotice: "",
+  playerCashTables: [],
+  playerCashTablesLoaded: false,
+  tournamentPollTimer: null,
+  rankings: [],
+  rankingsBusy: false,
+  rankingsLoaded: false,
+  rankingsNotice: "",
+  lastStatsHandKey: "",
 };
 
 const BOT_THINK_DELAY_MS = 3000;
 const THINKING_TICK_MS = 420;
 const TABLE_POLL_MS = 1000;
+const TOURNAMENT_POLL_MS = 5000;
 
 els.signInLink.addEventListener("click", () => showAuthPanel("signin"));
 els.signUpLink.addEventListener("click", () => showAuthPanel("signup"));
@@ -193,13 +243,41 @@ els.tableForm.addEventListener("submit", (event) => {
   ensureAudio();
   createTable();
 });
+els.tableForm.querySelectorAll('input[name="gameType"]').forEach((input) => {
+  input.addEventListener("change", renderTournamentCreationOptions);
+});
 els.openTableButton.addEventListener("click", () => {
   ensureAudio();
   createTable();
 });
+els.createStayButton.addEventListener("click", () => {
+  ensureAudio();
+  createTable({ stayInLobby: true });
+});
 els.joinTableButton.addEventListener("click", () => {
   ensureAudio();
   joinTable();
+});
+els.hostRoomsRefreshButton.addEventListener("click", loadHostTables);
+els.tournamentsRefreshButton.addEventListener("click", loadTournaments);
+els.rankingsRefreshButton.addEventListener("click", loadRankings);
+els.hostRoomList.addEventListener("click", (event) => {
+  const viewButton = event.target.closest("[data-host-view]");
+  const closeButton = event.target.closest("[data-host-close]");
+  if (viewButton instanceof HTMLButtonElement) {
+    viewHostTable(viewButton.dataset.hostView);
+  } else if (closeButton instanceof HTMLButtonElement) {
+    closeHostTable(closeButton.dataset.hostClose);
+  }
+});
+els.tournamentList.addEventListener("click", (event) => {
+  const joinButton = event.target.closest("[data-tournament-join]");
+  const tableButton = event.target.closest("[data-player-table-join]");
+  if (joinButton instanceof HTMLButtonElement) {
+    joinTournament(joinButton.dataset.tournamentJoin);
+  } else if (tableButton instanceof HTMLButtonElement) {
+    joinPlayerTable(tableButton.dataset.playerTableJoin);
+  }
 });
 els.roomCodeInput.addEventListener("input", () => {
   els.roomCodeInput.value = els.roomCodeInput.value.slice(0, 36);
@@ -214,6 +292,14 @@ els.adminSelectAll.addEventListener("change", () => {
 });
 els.adminActivateButton.addEventListener("click", () => updateSelectedAdminUsers(true));
 els.adminDeactivateButton.addEventListener("click", () => updateSelectedAdminUsers(false));
+els.adminRoleFilters.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-admin-role-filter]");
+  if (button instanceof HTMLButtonElement) {
+    state.adminRoleFilter = button.dataset.adminRoleFilter || "all";
+    state.adminSelectedUserIds.clear();
+    renderAdminUsers();
+  }
+});
 els.adminUsersBody.addEventListener("change", (event) => {
   const input = event.target;
   if (!(input instanceof HTMLInputElement)) return;
@@ -242,6 +328,8 @@ els.leaveButton.addEventListener("click", () => {
   stopThinkingTick();
   state.table = null;
   state.actionNotice = "";
+  state.hostTablesLoaded = false;
+  state.tournamentsLoaded = false;
   render();
 });
 
@@ -264,13 +352,13 @@ els.seatPickerButtons.addEventListener("click", (event) => {
   }
 });
 
-async function createTable() {
+async function createTable(options = {}) {
   clearBotTurnTimer();
   stopThinkingTick();
   const formData = new FormData(els.tableForm);
   const [smallBlind, bigBlind] = String(formData.get("blindPreset")).split(":").map(Number);
   const tableName = String(formData.get("tableName") || "").trim();
-  if (state.account?.role !== "host") {
+  if (!canCurrentUser("create_cash_table") && !canCurrentUser("create_tournament")) {
     state.setupNotice = "Only the Host account can create a poker table.";
     renderSetupNotice();
     return;
@@ -281,31 +369,311 @@ async function createTable() {
     return;
   }
 
-  state.setupNotice = "Opening table...";
+  state.setupNotice = options.stayInLobby ? "Creating room..." : "Opening table...";
   renderSetupNotice();
 
   try {
     await ensurePlayerSession();
-    state.table = await apiFetch("/api/poker/tables", {
+    const table = await apiFetch("/api/poker/tables", {
       method: "POST",
       body: {
         playerName: formData.get("playerName"),
         tableName,
-        mode: formData.get("mode"),
+        mode: "masked",
+        gameType: formData.get("gameType"),
         seatCount: Number(formData.get("seatCount")),
         smallBlind,
         bigBlind,
+        blindLevelMinutes: Number(formData.get("blindLevelMinutes")),
         startingStack: Number(formData.get("startingStack")),
       },
     });
-    state.setupNotice = "";
+    els.tableForm.querySelector("#tableName").value = "";
+    state.hostTablesLoaded = false;
+    if (options.stayInLobby) {
+      state.setupNotice = `${table.name} is active. Room code ${table.roomCode}.`;
+      state.actionNotice = "";
+      await loadHostTables({ silent: true });
+    } else {
+      state.table = table;
+      state.setupNotice = "";
+      state.actionNotice = "";
+      resetActionSoundTracking(state.table);
+      startTablePolling();
+    }
+    render();
+  } catch (error) {
+    state.setupNotice = error.message;
+    renderSetupNotice();
+  }
+}
+
+async function loadHostTables(options = {}) {
+  if (!canCurrentUser("view_own_tables") || state.hostTablesBusy) return;
+  state.hostTablesBusy = true;
+  if (!options.silent) state.hostRoomsNotice = "Loading active tables...";
+  renderHostTables();
+
+  try {
+    const payload = await apiFetch("/api/poker/host/tables");
+    state.hostTables = payload.tables || [];
+    state.hostTablesLoaded = true;
+    if (!options.silent) {
+      state.hostRoomsNotice = state.hostTables.length ? "" : "No active tables yet.";
+    }
+  } catch (error) {
+    state.hostRoomsNotice = error.message;
+  } finally {
+    state.hostTablesBusy = false;
+    renderHostTables();
+  }
+}
+
+async function viewHostTable(tableId) {
+  if (!tableId) return;
+  state.hostRoomsNotice = "Opening table...";
+  renderHostTables();
+  try {
+    state.table = await apiFetch(`/api/poker/tables/${tableId}`);
     state.actionNotice = "";
     resetActionSoundTracking(state.table);
     startTablePolling();
     render();
   } catch (error) {
-    state.setupNotice = error.message;
-    renderSetupNotice();
+    state.hostRoomsNotice = error.message;
+    renderHostTables();
+  }
+}
+
+async function closeHostTable(tableId) {
+  if (!tableId) return;
+  state.hostRoomsNotice = "Closing table...";
+  renderHostTables();
+  try {
+    await apiFetch(`/api/poker/tables/${tableId}`, { method: "DELETE" });
+    state.hostTables = state.hostTables.filter((table) => table.id !== tableId);
+    state.hostRoomsNotice = state.hostTables.length ? "Table closed." : "Table closed. No active tables remain.";
+    renderHostTables();
+  } catch (error) {
+    state.hostRoomsNotice = error.message;
+    renderHostTables();
+  }
+}
+
+function renderHostTables() {
+  els.hostRoomsNotice.textContent = state.hostRoomsNotice;
+  els.hostRoomsRefreshButton.disabled = state.hostTablesBusy;
+  renderHostDashboardStats();
+  els.hostRoomList.innerHTML = state.hostTables
+    .map(
+      (table) => `
+        <article class="host-room-item">
+          <div class="host-room-main">
+            <div class="host-room-title">
+              <strong>${escapeHtml(table.name)}</strong>
+              <span class="status-chip ${table.status === "waiting" ? "is-waiting" : "is-active"}">${escapeHtml(titleCase(table.status))}</span>
+            </div>
+            <span>${renderHostTableStructure(table)}</span>
+            <div class="host-room-metrics">
+              <span><small>Code</small><strong>${escapeHtml(table.roomCode)}</strong></span>
+              <span><small>Seated</small><strong>${table.seatedPlayers}/${table.seatCount}</strong></span>
+              <span><small>Open</small><strong>${table.openSeats ?? Math.max(0, table.seatCount - table.seatedPlayers)}</strong></span>
+              <span><small>Waiting</small><strong>${table.waitingPlayers || 0}</strong></span>
+            </div>
+          </div>
+          <div class="host-room-actions">
+            <button type="button" data-host-view="${escapeHtml(table.id)}">View</button>
+            <button class="danger-button" type="button" data-host-close="${escapeHtml(table.id)}">Close</button>
+          </div>
+        </article>
+      `,
+    )
+    .join("");
+}
+
+function renderHostDashboardStats() {
+  if (!els.hostDashboardStats) return;
+  const totals = state.hostTables.reduce(
+    (summary, table) => {
+      summary.rooms += 1;
+      if (table.gameType === "tournament") summary.tournaments += 1;
+      summary.seated += table.seatedPlayers || 0;
+      summary.waiting += table.waitingPlayers || 0;
+      summary.open += table.openSeats ?? Math.max(0, (table.seatCount || 0) - (table.seatedPlayers || 0));
+      return summary;
+    },
+    { rooms: 0, tournaments: 0, seated: 0, waiting: 0, open: 0 },
+  );
+
+  els.hostDashboardStats.innerHTML = [
+    ["Rooms", totals.rooms],
+    ["Tournaments", totals.tournaments],
+    ["Seated", totals.seated],
+    ["Open seats", totals.open],
+    ["Waiting", totals.waiting],
+  ]
+    .map(
+      ([label, value]) =>
+        `<span><small>${escapeHtml(label)}</small><strong>${value}</strong></span>`,
+    )
+    .join("");
+}
+
+function renderHostTableStructure(table) {
+  if (table.gameType !== "tournament" || !table.tournament) {
+    return `Cash game · ${chips(table.blinds?.smallBlind)} / ${chips(table.blinds?.bigBlind)}`;
+  }
+  const level = table.tournament.currentLevel;
+  const clock = table.tournament.startedAt
+    ? formatTournamentClock(table.tournament.secondsRemaining)
+    : "waiting to start";
+  return `Tournament · Level ${level.level} · ${chips(level.smallBlind)} / ${chips(level.bigBlind)} · ${clock}`;
+}
+
+async function loadTournaments() {
+  if (!canCurrentUser("join_tournament") || state.tournamentsBusy || state.table) return;
+  state.tournamentsBusy = true;
+  if (!state.tournamentsLoaded) {
+    state.tournamentsNotice = "Loading tournaments...";
+    renderTournaments();
+  }
+
+  try {
+    const [payload, cashPayload] = await Promise.all([
+      apiFetch("/api/poker/tournaments"),
+      canCurrentUser("join_cash_table")
+        ? apiFetch("/api/poker/player/tables")
+        : Promise.resolve({ tables: [] }),
+    ]);
+    state.tournaments = payload.tournaments || [];
+    state.playerCashTables = cashPayload.tables || [];
+    state.playerCashTablesLoaded = true;
+    state.tournamentsLoaded = true;
+    const availableCount = state.tournaments.length + state.playerCashTables.length;
+    state.tournamentsNotice = availableCount
+      ? ""
+      : "No player tables are open yet. Refresh when a Host creates one.";
+  } catch (error) {
+    state.tournamentsNotice = error.message;
+  } finally {
+    state.tournamentsBusy = false;
+    renderTournaments();
+  }
+}
+
+function renderTournaments() {
+  els.tournamentsRefreshButton.disabled = state.tournamentsBusy;
+  els.tournamentsNotice.textContent = state.tournamentsNotice;
+  const cashCards = state.playerCashTables.map(renderCashTableCard).join("");
+  const tournamentCards = state.tournaments
+    .map((tournament) => {
+      const level = tournament.tournament.currentLevel;
+      const clock = tournament.tournament.startedAt
+        ? formatTournamentClock(tournament.tournament.secondsRemaining)
+        : "Starts with first hand";
+      const isFull = tournament.openSeats === 0;
+      const buttonLabel = tournament.joined
+        ? "Return to Table"
+        : tournament.waitingForSeat
+          ? "Choose a Seat"
+          : isFull
+            ? "Join Waitlist"
+            : "Join Tournament";
+      return `
+        <article class="tournament-card">
+          <div class="tournament-card-head">
+            <div>
+              <span class="status-chip ${tournament.status === "active" ? "is-active" : "is-waiting"}">${escapeHtml(titleCase(tournament.status))}</span>
+              <h3>${escapeHtml(tournament.name)}</h3>
+            </div>
+            <strong>${chips(level.smallBlind)} / ${chips(level.bigBlind)}</strong>
+          </div>
+          <div class="tournament-card-stats">
+            <span><small>Level</small><strong>${level.level}</strong></span>
+            <span><small>Clock</small><strong>${escapeHtml(clock)}</strong></span>
+            <span><small>Players</small><strong>${tournament.seatedPlayers}/${tournament.seatCount}</strong></span>
+            <span><small>Open seats</small><strong>${tournament.openSeats}</strong></span>
+            <span><small>Waiting</small><strong>${tournament.waitingPlayers}</strong></span>
+          </div>
+          <button class="primary-action" type="button" data-tournament-join="${escapeHtml(tournament.id)}">${buttonLabel}</button>
+        </article>
+      `;
+    })
+    .join("");
+  els.tournamentList.innerHTML = `
+    ${cashCards ? `<div class="player-lobby-group"><span class="eyebrow">Cash and private tables</span>${cashCards}</div>` : ""}
+    ${tournamentCards ? `<div class="player-lobby-group"><span class="eyebrow">Tournaments</span>${tournamentCards}</div>` : ""}
+  `;
+}
+
+function renderCashTableCard(table) {
+  const isFull = table.openSeats === 0;
+  const buttonLabel = table.joined
+    ? "Return to Table"
+    : table.waitingForSeat
+      ? "Choose a Seat"
+      : isFull
+        ? "Join Waitlist"
+        : "Join Table";
+  return `
+    <article class="tournament-card">
+      <div class="tournament-card-head">
+        <div>
+          <span class="status-chip ${table.status === "active" ? "is-active" : "is-waiting"}">${escapeHtml(titleCase(table.status))}</span>
+          <h3>${escapeHtml(table.name)}</h3>
+        </div>
+        <strong>${chips(table.smallBlind)} / ${chips(table.bigBlind)}</strong>
+      </div>
+      <div class="tournament-card-stats">
+        <span><small>Code</small><strong>${escapeHtml(table.roomCode)}</strong></span>
+        <span><small>Players</small><strong>${table.seatedPlayers}/${table.seatCount}</strong></span>
+        <span><small>Open seats</small><strong>${table.openSeats}</strong></span>
+        <span><small>Waiting</small><strong>${table.waitingPlayers}</strong></span>
+        <span><small>Stack</small><strong>${chips(table.startingStack)}</strong></span>
+      </div>
+      <button class="primary-action" type="button" data-player-table-join="${escapeHtml(table.id)}">${buttonLabel}</button>
+    </article>
+  `;
+}
+
+async function joinTournament(tableId) {
+  if (!tableId) return;
+  state.tournamentsNotice = "Opening tournament...";
+  renderTournaments();
+  try {
+    state.table = await apiFetch("/api/poker/tables/join", {
+      method: "POST",
+      body: { tableId },
+    });
+    state.tournamentsNotice = "";
+    state.actionNotice = "";
+    stopTournamentPolling();
+    resetActionSoundTracking(state.table);
+    startTablePolling();
+    render();
+  } catch (error) {
+    state.tournamentsNotice = error.message;
+    renderTournaments();
+  }
+}
+
+async function joinPlayerTable(tableId) {
+  if (!tableId) return;
+  state.tournamentsNotice = "Opening table...";
+  renderTournaments();
+  try {
+    state.table = await apiFetch("/api/poker/tables/join", {
+      method: "POST",
+      body: { tableId },
+    });
+    state.tournamentsNotice = "";
+    state.actionNotice = "";
+    resetActionSoundTracking(state.table);
+    startTablePolling();
+    render();
+  } catch (error) {
+    state.tournamentsNotice = error.message;
+    renderTournaments();
   }
 }
 
@@ -411,6 +779,7 @@ function render() {
   const hasTable = Boolean(state.table);
 
   els.setupPanel.classList.toggle("is-hidden", hasTable);
+  els.leaderboardPanel.classList.toggle("is-hidden", hasTable);
   els.tablePanel.classList.toggle("is-hidden", !hasTable);
   renderAuthState();
   renderSoundState();
@@ -421,9 +790,11 @@ function render() {
     els.topbarStats.innerHTML = "<span>Lobby</span><strong>Roles first</strong>";
     renderLobbyAccess();
     renderRoleGuide();
+    if (!state.rankingsLoaded && !state.rankingsBusy) loadRankings();
     return;
   }
 
+  stopTournamentPolling();
   renderTable();
 }
 
@@ -449,6 +820,7 @@ function renderTable() {
   els.phaseLabel.textContent = titleCase(table.phase);
   els.roleLabel.textContent = table.roles.current?.label || titleCase(table.roles.userRole);
   els.modeLabel.textContent = titleCase(table.mode);
+  renderTournamentStatus(table);
   els.playerConsole.classList.toggle("is-hidden", !isPlayer);
   els.seatPickerConsole.classList.toggle("is-hidden", !isSeatSelection);
   els.viewerConsole.classList.toggle("is-hidden", !(isSpectator || isWaiting));
@@ -464,7 +836,11 @@ function renderTable() {
       "You can follow the hand and table activity, but you do not occupy a seat or receive player actions.";
   }
   renderSeatPicker(table);
-  els.tableMessage.textContent = table.message;
+  els.tableMessage.textContent =
+    table.status === "hand-complete"
+      ? `${table.message} Next hand starts automatically in a few seconds.`
+      : table.message;
+  if (table.status === "hand-complete") refreshStatsAfterHand(table);
   els.handStatus.textContent = human?.handRank?.label || (table.isHumanTurn ? "Action on you" : "Hole cards");
   els.humanWinChance.textContent = `Win chance ${formatWinChance(human?.winChance)}`;
 
@@ -485,6 +861,44 @@ function renderTable() {
   playActionSounds(table);
   scheduleBotTurn(table);
   renderNotice();
+}
+
+function renderTournamentCreationOptions() {
+  const gameType = els.tableForm.querySelector('input[name="gameType"]:checked')?.value;
+  els.tournamentOptions.classList.toggle("is-hidden", gameType !== "tournament");
+}
+
+function renderTournamentStatus(table) {
+  const tournament = table.tournament;
+  els.tournamentBanner.classList.toggle("is-hidden", !tournament);
+  if (!tournament) return;
+
+  const active = tournament.currentLevel;
+  const next = tournament.nextLevel;
+  els.tournamentLevel.textContent = `Level ${active.level}`;
+  els.tournamentBlinds.textContent = `${chips(active.smallBlind)} / ${chips(active.bigBlind)}`;
+  els.tournamentClock.textContent = tournament.startedAt
+    ? formatTournamentClock(tournament.secondsRemaining)
+    : "Not started";
+  els.tournamentNextBlinds.textContent = next
+    ? `${chips(next.smallBlind)} / ${chips(next.bigBlind)}`
+    : "Final level";
+
+  if (!tournament.startedAt) {
+    els.tournamentNotice.textContent = "The clock starts when the first hand is dealt.";
+  } else if (tournament.pendingLevelChange) {
+    els.tournamentNotice.textContent = `Level ${tournament.scheduledLevel.level} is ready and applies on the next hand.`;
+  } else {
+    els.tournamentNotice.textContent = `${Math.round(tournament.levelDurationSeconds / 60)} minute blind levels · increases apply between hands.`;
+  }
+}
+
+function formatTournamentClock(seconds) {
+  if (seconds == null) return "Final level";
+  const safeSeconds = Math.max(0, Number(seconds) || 0);
+  const minutes = Math.floor(safeSeconds / 60);
+  const remainder = safeSeconds % 60;
+  return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
 function renderSeatPicker(table) {
@@ -600,6 +1014,7 @@ function renderAuthRoleFields() {
   els.authNameGroup.classList.toggle("is-hidden", isSignin);
   els.authPasswordGroup.classList.toggle("is-hidden", isGuest);
   els.authPhotoGroup.classList.toggle("is-hidden", isSignin || isGuest);
+  els.guestPracticeOptions.classList.toggle("is-hidden", !isGuest);
   els.authPassword.autocomplete = state.authMode === "signup" ? "new-password" : "current-password";
   const reservedRole = getReservedRoleCredentials(selectedRole);
   els.authPassword.placeholder =
@@ -642,7 +1057,8 @@ function renderAuthRoleNotice() {
     els.authNotice.textContent =
       `${reservedRole.label} requires user ID "${reservedRole.label}" and password "${reservedRole.password}".`;
   } else if (selectedRole === "guest") {
-    els.authNotice.textContent = "Enter a player name, then start a game against the bots.";
+    els.authNotice.textContent =
+      "Enter a player name, choose whether opponent cards are hidden or shown, then practice against bots.";
   } else {
     els.authNotice.textContent = "Use a 3-24 character user ID and a password of at least 8 characters.";
   }
@@ -653,6 +1069,8 @@ async function applyAuthProfile() {
   const name = String(els.authName.value || "").trim().slice(0, 24);
   const password = String(els.authPassword.value || "");
   const selectedRole = state.authMode === "guest" ? "guest" : els.authRole.value;
+  const guestMode =
+    els.guestPracticeOptions.querySelector('input[name="guestMode"]:checked')?.value || "masked";
 
   if (state.authMode !== "signin" && name.length < 2) {
     els.authNotice.textContent = "Enter a display name with at least 2 characters.";
@@ -699,7 +1117,7 @@ async function applyAuthProfile() {
     if (state.authMode === "guest") {
       state.table = await apiFetch("/api/poker/tables/guest", {
         method: "POST",
-        body: {},
+        body: { mode: guestMode },
       });
       resetActionSoundTracking(state.table);
       startTablePolling();
@@ -1353,22 +1771,36 @@ function renderRoleGuide() {
 function renderLobbyAccess() {
   const role = state.account?.role || "";
   const isSignedIn = Boolean(state.account);
-  const isHost = role === "host";
-  const isAdmin = role === "admin";
+  const isHost = canCurrentUser("create_cash_table") || canCurrentUser("create_tournament");
+  const isAdmin = canCurrentUser("manage_users");
   const isGuest = role === "guest";
+  const isPlayer = canCurrentUser("join_tournament");
+  const canJoinOrViewTables = canCurrentUser("join_cash_table") || canCurrentUser("view_table");
+  renderTournamentCreationOptions();
 
   els.playerIdentityGroup.classList.toggle("is-hidden", !isSignedIn);
   els.createTableSection.classList.toggle("is-hidden", !isHost);
-  els.joinTableSection.classList.toggle("is-hidden", !isSignedIn || isGuest);
-  const isViewerRole = isHost || isAdmin;
+  els.hostRoomsSection.classList.toggle("is-hidden", !isHost);
+  els.tournamentLobbySection.classList.toggle("is-hidden", !isPlayer);
+  els.joinTableSection.classList.toggle("is-hidden", !isSignedIn || !canJoinOrViewTables);
+  const isViewerRole = canCurrentUser("view_table") && !canCurrentUser("claim_seat");
   els.joinTableTitle.textContent = isViewerRole
     ? "View an existing table"
-    : "Join an existing table";
+    : "Join a cash or private table";
   els.joinTableButton.textContent = isViewerRole ? "View Room" : "Join Table";
   els.adminPanel.classList.toggle("is-hidden", !isAdmin);
   els.setupPanel.classList.toggle("admin-mode", isAdmin);
   if (isAdmin && !state.adminUsersLoaded && !state.adminUsersBusy) {
     loadAdminUsers();
+  }
+  if (isHost && !state.hostTablesLoaded && !state.hostTablesBusy) {
+    loadHostTables();
+  }
+  if (isPlayer) {
+    startTournamentPolling();
+    if (!state.tournamentsLoaded && !state.tournamentsBusy) loadTournaments();
+  } else {
+    stopTournamentPolling();
   }
 
   if (!isSignedIn) {
@@ -1382,12 +1814,65 @@ function renderLobbyAccess() {
     els.setupTitle.textContent = "Manage registered users or view a poker table";
   } else {
     els.setupEyebrow.textContent = `${titleCase(role)} access`;
-    els.setupTitle.textContent = "Enter a room name to join an existing poker table";
+    els.setupTitle.textContent = "Choose a tournament or join a cash table";
+  }
+}
+
+async function loadRankings() {
+  if (state.rankingsBusy) return;
+  state.rankingsBusy = true;
+  state.rankingsNotice = "Loading rankings...";
+  renderRankings();
+  try {
+    const payload = await apiFetch("/api/auth/rankings", { auth: false });
+    state.rankings = payload.rankings || [];
+    state.rankingsLoaded = true;
+    state.rankingsNotice = state.rankings.length ? "" : "Complete a hand to appear in the rankings.";
+  } catch (error) {
+    state.rankingsNotice = error.message;
+  } finally {
+    state.rankingsBusy = false;
+    renderRankings();
+  }
+}
+
+function renderRankings() {
+  els.rankingsRefreshButton.disabled = state.rankingsBusy;
+  els.rankingsNotice.textContent = state.rankingsNotice;
+  els.leaderboardList.innerHTML = state.rankings
+    .map(
+      (player) => `
+        <article class="leaderboard-row">
+          <strong class="leaderboard-rank">#${player.rank}</strong>
+          ${renderAvatarMarkup(player.profileImage, player.playerName)}
+          <div>
+            <strong>${escapeHtml(player.playerName)}</strong>
+            <span>${player.handsWon} won · ${player.handsPlayed} played</span>
+          </div>
+          <strong>${player.handsWon}</strong>
+        </article>
+      `,
+    )
+    .join("");
+}
+
+async function refreshStatsAfterHand(table) {
+  const handKey = `${table.id}:${table.handNumber}`;
+  if (state.lastStatsHandKey === handKey) return;
+  state.lastStatsHandKey = handKey;
+  try {
+    if (state.session?.token) {
+      setAuthenticatedSession(await apiFetch("/api/auth/session"));
+    }
+    state.rankingsLoaded = false;
+    loadRankings();
+  } catch {
+    // Statistics refresh does not interrupt the current table.
   }
 }
 
 async function loadAdminUsers() {
-  if (state.account?.role !== "admin" || state.adminUsersBusy) return;
+  if (!canCurrentUser("manage_users") || state.adminUsersBusy) return;
 
   state.adminUsersBusy = true;
   state.adminNotice = "Loading registered users...";
@@ -1412,11 +1897,16 @@ async function loadAdminUsers() {
 
 function renderAdminUsers() {
   if (!els.adminUsersBody) return;
+  renderAdminSummary();
+  const visibleUsers = getFilteredAdminUsers();
 
-  els.adminUsersBody.innerHTML = state.adminUsers
+  els.adminUsersBody.innerHTML = visibleUsers
     .map((user) => {
       const selected = state.adminSelectedUserIds.has(user.id);
       const statusLabel = user.active ? "Active" : "Inactive";
+      const reservedLabel = user.reservedRole
+        ? `<small>Reserved ${escapeHtml(titleCase(user.reservedRole))}</small>`
+        : "";
       return `
         <tr class="${user.active ? "" : "is-inactive"}">
           <td>
@@ -1432,6 +1922,7 @@ function renderAdminUsers() {
           <td>
             <strong>${escapeHtml(user.playerName)}</strong>
             <small>@${escapeHtml(user.userId)}</small>
+            ${reservedLabel}
           </td>
           <td><span class="role-chip">${escapeHtml(titleCase(user.role))}</span></td>
           <td><span class="status-chip ${user.active ? "is-active" : "is-inactive"}">${statusLabel}</span></td>
@@ -1453,7 +1944,7 @@ function renderAdminUsers() {
     })
     .join("");
 
-  const selectableIds = state.adminUsers.filter((user) => !user.protected).map((user) => user.id);
+  const selectableIds = visibleUsers.filter((user) => !user.protected).map((user) => user.id);
   const selectedCount = selectableIds.filter((id) => state.adminSelectedUserIds.has(id)).length;
   els.adminSelectAll.checked = selectableIds.length > 0 && selectedCount === selectableIds.length;
   els.adminSelectAll.indeterminate = selectedCount > 0 && selectedCount < selectableIds.length;
@@ -1461,6 +1952,58 @@ function renderAdminUsers() {
   els.adminDeactivateButton.disabled = state.adminUsersBusy || selectedCount === 0;
   els.adminRefreshButton.disabled = state.adminUsersBusy;
   els.adminNotice.textContent = state.adminNotice;
+}
+
+function renderAdminSummary() {
+  if (!els.adminSummary || !els.adminRoleFilters) return;
+  const summary = state.adminUsers.reduce(
+    (totals, user) => {
+      totals.total += 1;
+      totals[user.role] = (totals[user.role] || 0) + 1;
+      if (user.active) totals.active += 1;
+      else totals.inactive += 1;
+      return totals;
+    },
+    { total: 0, active: 0, inactive: 0, admin: 0, host: 0, player: 0 },
+  );
+
+  els.adminSummary.innerHTML = [
+    ["Users", summary.total],
+    ["Active", summary.active],
+    ["Inactive", summary.inactive],
+    ["Admins", summary.admin],
+    ["Hosts", summary.host],
+    ["Players", summary.player],
+  ]
+    .map(
+      ([label, value]) =>
+        `<span><small>${escapeHtml(label)}</small><strong>${value}</strong></span>`,
+    )
+    .join("");
+
+  const filters = [
+    ["all", "All", summary.total],
+    ["admin", "Admin", summary.admin],
+    ["host", "Host", summary.host],
+    ["player", "Player", summary.player],
+    ["inactive", "Inactive", summary.inactive],
+  ];
+  els.adminRoleFilters.innerHTML = filters
+    .map(
+      ([value, label, count]) =>
+        `<button type="button" class="${state.adminRoleFilter === value ? "active" : ""}" data-admin-role-filter="${value}">${label} <span>${count}</span></button>`,
+    )
+    .join("");
+}
+
+function getFilteredAdminUsers() {
+  if (state.adminRoleFilter === "inactive") {
+    return state.adminUsers.filter((user) => !user.active);
+  }
+  if (["admin", "host", "player"].includes(state.adminRoleFilter)) {
+    return state.adminUsers.filter((user) => user.role === state.adminRoleFilter);
+  }
+  return state.adminUsers;
 }
 
 function updateSelectedAdminUsers(active) {
@@ -1504,20 +2047,39 @@ function loadStoredSession() {
 function readStoredSession(storage, key, expectedType) {
   try {
     const stored = JSON.parse(storage.getItem(key) || "null");
-    return stored?.token && stored?.playerId && stored?.accountType === expectedType ? stored : null;
+    const accountType = stored?.account?.type || stored?.accountType;
+    return stored?.token && stored?.playerId && accountType === expectedType ? stored : null;
   } catch {
     return null;
   }
 }
 
 function accountFromSession(session) {
+  const identity = session.identity || {};
+  const account = session.account || {};
+  const profile = session.profile || {};
+  const role = session.role || (account.type === "guest" || session.accountType === "guest" ? "guest" : "player");
   return {
-    name: session.playerName,
-    role: session.role || (session.accountType === "guest" ? "guest" : "player"),
-    accountType: session.accountType,
-    userId: session.userId,
-    profileImage: session.profileImage || null,
+    name: profile.displayName || identity.displayName || session.playerName,
+    role,
+    roleDetails: session.roleDetails || null,
+    permissions: Array.isArray(session.permissions) ? session.permissions : null,
+    accountType: account.type || session.accountType,
+    userId: account.userId || identity.userId || session.userId,
+    active: account.active !== false,
+    reservedRole: account.reservedRole || session.reservedRole || null,
+    profileImage: profile.image || session.profileImage || null,
   };
+}
+
+function canCurrentUser(permission) {
+  const role = state.account?.role || "";
+  const permissions = Array.isArray(state.account?.permissions)
+    ? state.account.permissions
+    : Array.isArray(state.account?.roleDetails?.permissions)
+      ? state.account.roleDetails.permissions
+    : CLIENT_ROLE_PERMISSIONS[role] || [];
+  return permissions.includes(permission);
 }
 
 async function handleProfilePhoto() {
@@ -1553,6 +2115,8 @@ function toggleProfileDialog() {
 function openProfileDialog() {
   state.profileDraftImage = state.account.profileImage || null;
   els.profileDisplayName.value = state.account.name;
+  els.profileHandsPlayed.textContent = String(state.session?.stats?.handsPlayed || 0);
+  els.profileHandsWon.textContent = String(state.session?.stats?.handsWon || 0);
   els.profileEditPhotoInput.value = "";
   els.profileNotice.textContent = "";
   renderProfileEditPreview();
@@ -1691,9 +2255,15 @@ function setAuthenticatedSession(session) {
   clearStoredSession();
   state.session = session;
   state.account = accountFromSession(session);
-  const storage = session.accountType === "account" ? localStorage : sessionStorage;
+  state.tournaments = [];
+  state.tournamentsLoaded = false;
+  state.tournamentsNotice = "";
+  state.playerCashTables = [];
+  state.playerCashTablesLoaded = false;
+  const accountType = session.account?.type || session.accountType;
+  const storage = accountType === "account" ? localStorage : sessionStorage;
   const key =
-    session.accountType === "account" ? REGISTERED_SESSION_STORAGE_KEY : GUEST_SESSION_STORAGE_KEY;
+    accountType === "account" ? REGISTERED_SESSION_STORAGE_KEY : GUEST_SESSION_STORAGE_KEY;
   storage.setItem(key, JSON.stringify(session));
 }
 
@@ -1713,6 +2283,7 @@ async function signOut() {
   }
 
   stopTablePolling();
+  stopTournamentPolling();
   clearBotTurnTimer();
   stopThinkingTick();
   closeProfileDialog();
@@ -1724,6 +2295,14 @@ async function signOut() {
   state.adminSelectedUserIds.clear();
   state.adminUsersLoaded = false;
   state.adminNotice = "";
+  state.hostTables = [];
+  state.hostTablesLoaded = false;
+  state.hostRoomsNotice = "";
+  state.tournaments = [];
+  state.tournamentsLoaded = false;
+  state.tournamentsNotice = "";
+  state.playerCashTables = [];
+  state.playerCashTablesLoaded = false;
   state.setupNotice = "Signed out.";
   state.actionNotice = "";
   render();
@@ -1768,6 +2347,18 @@ function stopTablePolling() {
   state.tablePollBusy = false;
 }
 
+function startTournamentPolling() {
+  if (state.tournamentPollTimer || !canCurrentUser("join_tournament") || state.table) return;
+  state.tournamentPollTimer = window.setInterval(loadTournaments, TOURNAMENT_POLL_MS);
+}
+
+function stopTournamentPolling() {
+  if (state.tournamentPollTimer) {
+    window.clearInterval(state.tournamentPollTimer);
+  }
+  state.tournamentPollTimer = null;
+}
+
 async function refreshTable() {
   if (!state.table || state.tablePollBusy || state.botTurnBusy) {
     return;
@@ -1782,6 +2373,13 @@ async function refreshTable() {
       render();
     }
   } catch (error) {
+    if (error.message === "Poker table not found.") {
+      stopTablePolling();
+      state.table = null;
+      state.setupNotice = "This table was closed by the Host.";
+      render();
+      return;
+    }
     state.actionNotice = error.message;
     renderNotice();
   } finally {

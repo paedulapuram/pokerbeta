@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Poker Room</title>
-    <link rel="stylesheet" href="styles.css?v=clockwise-nine-seats-1" />
+    <link rel="stylesheet" href="styles.css?v=auto-hand-stats-1" />
   </head>
   <body>
     <div class="app-shell">
@@ -91,7 +91,6 @@
                   <option value="host">Host</option>
                   <option value="player" selected>Player</option>
                   <option value="admin">Admin</option>
-                  <option value="guest">Guest</option>
                 </select>
               </label>
               <label id="authPasswordGroup">
@@ -124,6 +123,19 @@
                   </div>
                 </div>
               </section>
+              <fieldset class="guest-practice-options is-hidden" id="guestPracticeOptions">
+                <legend>Practice visibility</legend>
+                <div class="segmented mode-toggle">
+                  <label>
+                    <input type="radio" name="guestMode" value="masked" checked />
+                    <span>Masked <small>Hide opponents</small></span>
+                  </label>
+                  <label>
+                    <input type="radio" name="guestMode" value="unmasked" />
+                    <span>Unmasked <small>Show opponents</small></span>
+                  </label>
+                </div>
+              </fieldset>
               <button class="primary-action" id="authSubmitButton" type="button">Continue as Player</button>
               <p class="notice" id="authNotice" role="status"></p>
             </section>
@@ -145,15 +157,15 @@
               </label>
 
               <fieldset>
-                <legend>Mode type</legend>
+                <legend>Game format</legend>
                 <div class="segmented mode-toggle">
-                  <label data-mode-option="masked">
-                    <input type="radio" name="mode" value="masked" checked />
-                    <span>Masked <small>Hide opponents</small></span>
+                  <label>
+                    <input type="radio" name="gameType" value="cash" checked />
+                    <span>Cash game <small>Fixed blinds</small></span>
                   </label>
-                  <label data-mode-option="unmasked">
-                    <input type="radio" name="mode" value="unmasked" />
-                    <span>Unmasked <small>Show opponents</small></span>
+                  <label>
+                    <input type="radio" name="gameType" value="tournament" />
+                    <span>Tournament <small>Timed levels</small></span>
                   </label>
                 </div>
               </fieldset>
@@ -168,11 +180,39 @@
                 <label>
                   Blinds
                   <select name="blindPreset">
+                    <option value="5:10">5 / 10</option>
                     <option value="10:20" selected>10 / 20</option>
+                    <option value="15:30">15 / 30</option>
                     <option value="25:50">25 / 50</option>
                     <option value="50:100">50 / 100</option>
+                    <option value="75:150">75 / 150</option>
+                    <option value="100:200">100 / 200</option>
+                    <option value="150:300">150 / 300</option>
+                    <option value="200:400">200 / 400</option>
+                    <option value="250:500">250 / 500</option>
+                    <option value="500:1000">500 / 1,000</option>
                   </select>
                 </label>
+              </div>
+
+              <div class="tournament-options is-hidden" id="tournamentOptions">
+                <div class="workflow-heading">
+                  <span class="eyebrow">Tournament structure</span>
+                  <strong>Blind level timer</strong>
+                </div>
+                <label>
+                  Minutes per blind level
+                  <select name="blindLevelMinutes">
+                    <option value="1">1 minute</option>
+                    <option value="3">3 minutes</option>
+                    <option value="5">5 minutes</option>
+                    <option value="10" selected>10 minutes</option>
+                    <option value="15">15 minutes</option>
+                    <option value="20">20 minutes</option>
+                    <option value="30">30 minutes</option>
+                  </select>
+                </label>
+                <p class="field-note">The clock starts with the first hand. Blinds advance automatically at the next hand.</p>
               </div>
 
               <label>
@@ -182,10 +222,41 @@
                   <option value="1500" selected>1,500</option>
                   <option value="3000">3,000</option>
                   <option value="5000">5,000</option>
+                  <option value="10000">10,000</option>
+                  <option value="20000">20,000</option>
+                  <option value="50000">50,000</option>
                 </select>
               </label>
 
-              <button class="primary-action" id="openTableButton" type="button">Open Table</button>
+              <div class="host-create-actions">
+                <button class="primary-action" id="openTableButton" type="button">Open Table</button>
+                <button class="ghost-button" id="createStayButton" type="button">Create & Stay</button>
+              </div>
+            </section>
+
+            <section class="host-rooms is-hidden" id="hostRoomsSection">
+              <div class="host-rooms-head">
+                <div>
+                  <span class="eyebrow">Host dashboard</span>
+                  <strong>Active rooms</strong>
+                </div>
+                <button class="link-button" id="hostRoomsRefreshButton" type="button">Refresh</button>
+              </div>
+              <div class="host-dashboard-stats" id="hostDashboardStats" aria-label="Host room summary"></div>
+              <div class="host-room-list" id="hostRoomList"></div>
+              <p class="notice" id="hostRoomsNotice" role="status"></p>
+            </section>
+
+            <section class="tournament-lobby is-hidden" id="tournamentLobbySection">
+              <div class="host-rooms-head">
+                <div>
+                  <span class="eyebrow">Player lobby</span>
+                  <strong>Available tables</strong>
+                </div>
+                <button class="link-button" id="tournamentsRefreshButton" type="button">Refresh</button>
+              </div>
+              <div class="tournament-list" id="tournamentList"></div>
+              <p class="notice" id="tournamentsNotice" role="status"></p>
             </section>
 
             <section class="workflow-section is-hidden" id="joinTableSection">
@@ -209,11 +280,14 @@
             <section class="admin-users is-hidden" id="adminPanel">
               <div class="admin-users-head">
                 <div>
-                  <span class="eyebrow">Superuser controls</span>
+                  <span class="eyebrow">Admin dashboard</span>
                   <strong>Registered users</strong>
                 </div>
                 <button class="link-button" id="adminRefreshButton" type="button">Refresh</button>
               </div>
+
+              <div class="admin-summary" id="adminSummary" aria-label="Registered user summary"></div>
+              <div class="admin-role-filters" id="adminRoleFilters" aria-label="Filter users by role"></div>
 
               <div class="admin-bulk-actions">
                 <label class="admin-select-all">
@@ -277,6 +351,18 @@
           </aside>
         </section>
 
+        <section class="leaderboard-panel" id="leaderboardPanel" aria-label="Player rankings">
+          <div class="leaderboard-head">
+            <div>
+              <span class="eyebrow">Session rankings</span>
+              <h2>Player leaderboard</h2>
+            </div>
+            <button class="link-button" id="rankingsRefreshButton" type="button">Refresh</button>
+          </div>
+          <div class="leaderboard-list" id="leaderboardList"></div>
+          <p class="notice" id="rankingsNotice" role="status"></p>
+        </section>
+
         <section class="table-panel is-hidden" id="tablePanel">
           <section class="table-header">
             <div>
@@ -304,6 +390,26 @@
               <strong id="modeLabel">Masked</strong>
             </div>
             <button class="ghost-button" id="leaveButton" type="button">Lobby</button>
+          </section>
+
+          <section class="tournament-banner is-hidden" id="tournamentBanner" aria-label="Tournament blind clock">
+            <div>
+              <span class="eyebrow">Tournament</span>
+              <strong id="tournamentLevel">Level 1</strong>
+            </div>
+            <div>
+              <span class="eyebrow">Blinds</span>
+              <strong id="tournamentBlinds">10 / 20</strong>
+            </div>
+            <div>
+              <span class="eyebrow">Level clock</span>
+              <strong id="tournamentClock">10:00</strong>
+            </div>
+            <div>
+              <span class="eyebrow">Next level</span>
+              <strong id="tournamentNextBlinds">15 / 30</strong>
+            </div>
+            <p id="tournamentNotice">Clock starts with the first hand.</p>
           </section>
 
           <section class="felt-layout">
@@ -400,6 +506,16 @@
             placeholder="Name shown at the table"
           />
         </label>
+        <section class="profile-stats" aria-label="Session statistics">
+          <div>
+            <span>Hands played</span>
+            <strong id="profileHandsPlayed">0</strong>
+          </div>
+          <div>
+            <span>Hands won</span>
+            <strong id="profileHandsWon">0</strong>
+          </div>
+        </section>
         <section class="photo-field" aria-label="Update profile photo">
           <span>Profile photo <small>Optional</small></span>
           <div class="photo-picker">
@@ -438,6 +554,6 @@
       </section>
     </div>
 
-    <script src="app.js?v=clockwise-nine-seats-1"></script>
+    <script src="app.js?v=auto-hand-stats-1"></script>
   </body>
 </html>

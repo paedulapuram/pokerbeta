@@ -4,14 +4,15 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomBytes, randomUUID, scrypt, timingSafeEqual } = require("node:crypto");
 const { promisify } = require("node:util");
+const { ACCOUNT_ROLES } = require("./rolePermissions");
 
 const scryptAsync = promisify(scrypt);
 const PASSWORD_KEY_LENGTH = 64;
-const ACCOUNT_ROLES = new Set(["host", "player", "admin"]);
 const RESERVED_ACCOUNTS = [
-  { userId: "host", playerName: "Host", password: "Host", role: "host" },
-  { userId: "admin", playerName: "Admin", password: "Admin", role: "admin" },
+  { userId: "host", playerName: "Host", password: "Host", role: "host", reservedRole: "host" },
+  { userId: "admin", playerName: "Admin", password: "Admin", role: "admin", reservedRole: "admin" },
 ];
+const ACCOUNT_ROLE_SET = new Set(ACCOUNT_ROLES);
 
 class UserStore {
   constructor(filePath) {
@@ -38,6 +39,7 @@ class UserStore {
         userId,
         playerName,
         role,
+        reservedRole: getReservedSignupRole(role, userId),
         active: true,
         profileImage: normalizeProfileImage(input.profileImage),
         passwordAlgorithm: "scrypt",
@@ -100,6 +102,7 @@ class UserStore {
             userId: reserved.userId,
             playerName: reserved.playerName,
             role: reserved.role,
+            reservedRole: reserved.reservedRole,
             active: true,
             createdAt: new Date().toISOString(),
           };
@@ -110,11 +113,13 @@ class UserStore {
         const passwordIsCorrect = await passwordMatches(reserved.password, user);
         if (
           user.role !== reserved.role ||
+          user.reservedRole !== reserved.reservedRole ||
           (reserved.userId === "admin" && !isUserActive(user)) ||
           !passwordIsCorrect
         ) {
           const passwordSalt = randomBytes(16).toString("hex");
           user.role = reserved.role;
+          user.reservedRole = reserved.reservedRole;
           user.active = true;
           user.passwordAlgorithm = "scrypt";
           user.passwordSalt = passwordSalt;
@@ -151,7 +156,7 @@ class UserStore {
       if (users.some((user) => !user)) {
         throw createUserStoreError(404, "One or more registered users were not found.");
       }
-      if (!active && users.some((user) => user.userId === "admin")) {
+      if (!active && users.some((user) => isReservedAccount(user, "admin"))) {
         throw createUserStoreError(403, "The reserved Admin account cannot be deactivated.");
       }
 
@@ -229,7 +234,7 @@ function normalizePlayerName(value) {
 
 function normalizeAccountRole(value) {
   const role = String(value || "player").trim().toLowerCase();
-  if (!ACCOUNT_ROLES.has(role)) {
+  if (!ACCOUNT_ROLE_SET.has(role)) {
     throw createUserStoreError(400, "Choose Host, Player, or Admin for a saved account.");
   }
   return role;
@@ -238,12 +243,11 @@ function normalizeAccountRole(value) {
 function validatePassword(value, role, userId) {
   const password = String(value || "");
   if (role === "host" || role === "admin") {
-    const expectedUserId = role;
-    const expectedPassword = role === "host" ? "Host" : "Admin";
-    if (userId !== expectedUserId || password !== expectedPassword) {
+    const reserved = RESERVED_ACCOUNTS.find((account) => account.role === role);
+    if (!reserved || userId !== reserved.userId || password !== reserved.password) {
       throw createUserStoreError(
         403,
-        `${expectedPassword} registration requires the user ID "${expectedPassword}" and password "${expectedPassword}".`,
+        `${reserved.playerName} registration requires the user ID "${reserved.playerName}" and password "${reserved.password}".`,
       );
     }
     return password;
@@ -281,7 +285,8 @@ function toPublicUser(user) {
     playerName: user.playerName,
     role: normalizeStoredRole(user.role),
     active: isUserActive(user),
-    protected: user.userId === "admin",
+    reservedRole: getReservedAccountRole(user),
+    protected: isReservedAccount(user, "admin"),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt || null,
     profileImage: normalizeProfileImage(user.profileImage),
@@ -305,7 +310,31 @@ function isUserActive(user) {
 }
 
 function normalizeStoredRole(role) {
-  return ACCOUNT_ROLES.has(role) ? role : "player";
+  return ACCOUNT_ROLE_SET.has(role) ? role : "player";
+}
+
+function getReservedSignupRole(role, userId) {
+  const reserved = RESERVED_ACCOUNTS.find(
+    (account) => account.role === role && account.userId === userId,
+  );
+  return reserved?.reservedRole || null;
+}
+
+function getReservedAccountRole(user) {
+  if (user.reservedRole) {
+    const reserved = RESERVED_ACCOUNTS.find(
+      (account) => account.reservedRole === user.reservedRole && account.userId === user.userId,
+    );
+    return reserved ? reserved.reservedRole : null;
+  }
+  const reserved = RESERVED_ACCOUNTS.find(
+    (account) => account.userId === user.userId && account.role === normalizeStoredRole(user.role),
+  );
+  return reserved?.reservedRole || null;
+}
+
+function isReservedAccount(user, reservedRole) {
+  return getReservedAccountRole(user) === reservedRole;
 }
 
 function createUserStoreError(status, message) {

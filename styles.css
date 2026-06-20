@@ -220,6 +220,32 @@ h2 {
   width: 100%;
 }
 
+.profile-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.profile-stats > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #101820;
+}
+
+.profile-stats span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+}
+
+.profile-stats strong {
+  color: var(--gold);
+  font-size: 1.4rem;
+}
+
 .auth-status {
   max-width: 180px;
   overflow: hidden;
@@ -238,6 +264,64 @@ h2 {
   grid-template-columns: minmax(280px, 520px) minmax(260px, 1fr);
   gap: 18px;
   align-items: stretch;
+}
+
+.leaderboard-panel {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 94%, black);
+  box-shadow: var(--shadow);
+}
+
+.leaderboard-head,
+.leaderboard-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.leaderboard-head {
+  justify-content: space-between;
+}
+
+.leaderboard-head > div {
+  display: grid;
+  gap: 4px;
+}
+
+.leaderboard-list {
+  display: grid;
+  gap: 8px;
+}
+
+.leaderboard-row {
+  display: grid;
+  grid-template-columns: 44px 38px minmax(0, 1fr) 54px;
+  min-height: 58px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #11181e;
+}
+
+.leaderboard-row > div {
+  display: grid;
+  gap: 3px;
+}
+
+.leaderboard-row span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.leaderboard-row > strong:last-child,
+.leaderboard-rank {
+  color: var(--gold);
+  text-align: center;
 }
 
 .setup-panel,
@@ -485,6 +569,15 @@ select {
   width: 100%;
 }
 
+.guest-practice-options {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid rgba(228, 182, 79, 0.34);
+  border-radius: 8px;
+  background: rgba(228, 182, 79, 0.07);
+}
+
 .photo-field {
   display: grid;
   gap: 8px;
@@ -568,6 +661,237 @@ select {
   border-top: 1px solid var(--line);
 }
 
+.host-rooms {
+  display: grid;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.host-create-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.82fr);
+  gap: 10px;
+}
+
+.host-create-actions button {
+  min-width: 0;
+}
+
+.tournament-lobby {
+  display: grid;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.tournament-list {
+  display: grid;
+  gap: 10px;
+}
+
+.player-lobby-group {
+  display: grid;
+  gap: 10px;
+}
+
+.player-lobby-group + .player-lobby-group {
+  padding-top: 4px;
+}
+
+.tournament-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #11181e;
+}
+
+.tournament-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.tournament-card-head > div {
+  display: grid;
+  gap: 7px;
+}
+
+.tournament-card h3 {
+  margin: 0;
+  font-size: 1.02rem;
+}
+
+.tournament-card-head > strong {
+  color: var(--gold);
+  white-space: nowrap;
+}
+
+.tournament-card-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--line);
+}
+
+.tournament-card-stats span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px;
+  background: #171e24;
+}
+
+.tournament-card-stats small {
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.tournament-card-stats strong {
+  overflow: hidden;
+  font-size: 0.86rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-chip.is-waiting {
+  border-color: rgba(228, 182, 79, 0.55);
+  color: var(--gold);
+}
+
+.host-dashboard-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--line);
+}
+
+.host-dashboard-stats span,
+.host-room-metrics span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px;
+  background: #171e24;
+}
+
+.host-dashboard-stats small,
+.host-room-metrics small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.host-dashboard-stats strong,
+.host-room-metrics strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 0.9rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host-rooms-head,
+.host-room-item,
+.host-room-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.host-rooms-head,
+.host-room-item {
+  justify-content: space-between;
+}
+
+.host-rooms-head > div,
+.host-room-item > div:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.host-room-list {
+  display: grid;
+  gap: 8px;
+}
+
+.host-room-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #11181e;
+}
+
+.host-room-item span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.host-room-main {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.host-room-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.host-room-title strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host-room-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--line);
+}
+
+.host-room-actions {
+  flex: 0 0 auto;
+}
+
+.host-room-actions button {
+  min-height: 36px;
+  padding: 0 12px;
+}
+
+.danger-button {
+  border: 1px solid rgba(179, 61, 72, 0.6);
+  color: #ffd6da;
+  background: rgba(179, 61, 72, 0.22);
+}
+
 .workflow-heading {
   display: grid;
   gap: 4px;
@@ -575,6 +899,21 @@ select {
 
 .workflow-heading strong {
   font-size: 1.02rem;
+}
+
+.tournament-options {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid rgba(228, 182, 79, 0.34);
+  border-radius: 8px;
+  background: rgba(228, 182, 79, 0.07);
+}
+
+.field-note {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
 }
 
 .admin-users {
@@ -604,6 +943,73 @@ select {
 .admin-bulk-actions {
   justify-content: flex-start;
   flex-wrap: wrap;
+}
+
+.admin-summary {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--line);
+}
+
+.admin-summary span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px;
+  background: #171e24;
+}
+
+.admin-summary small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.admin-summary strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 0.9rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-role-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-role-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: #11181e;
+  font-size: 0.78rem;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.admin-role-filters button.active {
+  border-color: rgba(228, 182, 79, 0.62);
+  color: var(--gold);
+  background: rgba(228, 182, 79, 0.1);
+}
+
+.admin-role-filters span {
+  color: var(--ink);
 }
 
 .admin-bulk-actions button {
@@ -829,6 +1235,40 @@ select {
   font-size: 1.08rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tournament-banner {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr)) minmax(220px, 1.5fr);
+  align-items: center;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid rgba(228, 182, 79, 0.38);
+  border-radius: 8px;
+  background: rgba(228, 182, 79, 0.38);
+}
+
+.tournament-banner > div,
+.tournament-banner > p {
+  min-height: 66px;
+  padding: 12px 14px;
+  background: #151b20;
+}
+
+.tournament-banner strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--gold);
+  font-size: 1.02rem;
+}
+
+.tournament-banner p {
+  display: grid;
+  place-items: center start;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 .eyebrow {
@@ -1670,6 +2110,14 @@ input[type="range"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .tournament-banner {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tournament-banner > p {
+    grid-column: 1 / -1;
+  }
+
   .ghost-button {
     border-left: 0;
   }
@@ -1723,6 +2171,10 @@ input[type="range"] {
     grid-template-columns: 1fr;
   }
 
+  .tournament-banner {
+    grid-template-columns: 1fr 1fr;
+  }
+
   .viewer-console {
     align-items: flex-start;
     flex-direction: column;
@@ -1735,6 +2187,45 @@ input[type="range"] {
 
   .admin-users-head {
     align-items: flex-start;
+  }
+
+  .admin-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-summary span:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .host-room-item {
+    align-items: flex-start;
+    grid-template-columns: 1fr;
+  }
+
+  .host-create-actions,
+  .tournament-card-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .host-dashboard-stats,
+  .host-room-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tournament-card-stats span:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .host-dashboard-stats span:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .host-room-actions {
+    width: 100%;
+  }
+
+  .host-room-actions button {
+    flex: 1;
   }
 
   .admin-bulk-actions {

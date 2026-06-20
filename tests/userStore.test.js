@@ -125,6 +125,7 @@ test("UserStore reserves Host signup for the exact Host credentials", async (t) 
 
   assert.equal(host.userId, "host");
   assert.equal(host.role, "host");
+  assert.equal(host.reservedRole, "host");
   assert.equal(signedIn.role, "host");
 });
 
@@ -139,12 +140,51 @@ test("UserStore provisions reserved accounts and protects Admin status", async (
 
   assert.equal(host.role, "host");
   assert.equal(admin.role, "admin");
+  assert.equal(host.reservedRole, "host");
+  assert.equal(admin.reservedRole, "admin");
   assert.equal(admin.protected, true);
   assert.equal((await store.authenticate("Admin", "Admin")).role, "admin");
   await assert.rejects(
     store.setUsersActive([admin.id], false),
     (error) => error.status === 403 && /cannot be deactivated/.test(error.message),
   );
+});
+
+test("UserStore keeps role separate from reserved system identity", async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "poker-users-"));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const filePath = path.join(directory, "users.json");
+  await fs.writeFile(
+    filePath,
+    JSON.stringify(
+      {
+        version: 1,
+        users: [
+          {
+            id: "floor-admin-id",
+            userId: "floor_admin",
+            playerName: "Floor Admin",
+            role: "admin",
+            active: true,
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+  );
+  const store = new UserStore(filePath);
+
+  let users = await store.listUsers();
+  const floorAdmin = users.find((user) => user.userId === "floor_admin");
+  assert.equal(floorAdmin.role, "admin");
+  assert.equal(floorAdmin.reservedRole, null);
+  assert.equal(floorAdmin.protected, false);
+
+  users = await store.setUsersActive([floorAdmin.id], false);
+  const inactiveFloorAdmin = users.find((user) => user.id === floorAdmin.id);
+  assert.equal(inactiveFloorAdmin.active, false);
 });
 
 test("UserStore blocks inactive accounts until Admin reactivates them", async (t) => {

@@ -12,7 +12,19 @@ const {
   performPokerAction,
   serializePokerTable,
   startNextPokerHand,
+  syncTournamentClock,
 } = require("./src/pokerEngine");
+const {
+  canAdvanceTable,
+  canClaimSeat,
+  canCloseOwnTable,
+  canCreateTable,
+  canPerformPlayerAction,
+  canUseRoomAccess,
+  isViewOnlyRole,
+} = require("./src/accessControl");
+const { hasPermission } = require("./src/rolePermissions");
+const { buildPublicSession } = require("./src/sessionModel");
 const { UserStore } = require("./src/userStore");
 
 const PORT = Number(process.env.PORT || 3000);
@@ -24,6 +36,8 @@ const pokerSessions = new Map();
 const tableIdsByRoomCode = new Map();
 const tableIdsByRoomName = new Map();
 const spectatorTableIdsByPlayer = new Map();
+const playerStats = new Map();
+const nextHandTimers = new Map();
 const userStore = new UserStore(USERS_FILE);
 const publicFiles = new Set([
   "index.html",
@@ -54,7 +68,7 @@ async function handleAuthApi(req, res, url) {
         role: "guest",
         profileImage: body.profileImage,
       });
-      sendJson(res, 201, session);
+      sendJson(res, 201, sessionWithStats(session));
       return;
     }
 
@@ -65,9 +79,11 @@ async function handleAuthApi(req, res, url) {
       accountType: "account",
       userId: user.userId,
       role: user.role,
+      active: user.active,
+      reservedRole: user.reservedRole,
       profileImage: user.profileImage,
     });
-    sendJson(res, 201, session);
+    sendJson(res, 201, sessionWithStats(session));
     return;
   }
 
@@ -80,9 +96,11 @@ async function handleAuthApi(req, res, url) {
       accountType: "account",
       userId: user.userId,
       role: user.role,
+      active: user.active,
+      reservedRole: user.reservedRole,
       profileImage: user.profileImage,
     });
-    sendJson(res, 200, session);
+    sendJson(res, 200, sessionWithStats(session));
     return;
   }
 
@@ -94,12 +112,17 @@ async function handleAuthApi(req, res, url) {
       role: "guest",
       profileImage: body.profileImage,
     });
-    sendJson(res, 201, session);
+    sendJson(res, 201, sessionWithStats(session));
     return;
   }
 
   if (url.pathname === "/api/auth/session" && req.method === "GET") {
-    sendJson(res, 200, getPokerSession(req));
+    sendJson(res, 200, sessionWithStats(getPokerSession(req)));
+    return;
+  }
+
+  if (url.pathname === "/api/auth/rankings" && req.method === "GET") {
+    sendJson(res, 200, { rankings: getRankings() });
     return;
   }
 
@@ -120,7 +143,7 @@ async function handleAuthApi(req, res, url) {
 
     updatePlayerIdentity(session.playerId, playerName, profileImage);
     updateSessionsForPlayer(session.playerId, playerName, profileImage);
-    sendJson(res, 200, pokerSessions.get(session.token));
+    sendJson(res, 200, sessionWithStats(pokerSessions.get(session.token)));
     return;
   }
 
@@ -166,7 +189,7 @@ async function handlePokerApi(req, res, url) {
         role: "guest",
         profileImage: body.profileImage,
     });
-    sendJson(res, 201, session);
+    sendJson(res, 201, sessionWithStats(session));
     return;
   }
 
@@ -188,17 +211,17 @@ async function handlePokerApi(req, res, url) {
 
     if (req.method === "POST") {
       const session = getPokerSession(req);
-      if (session.role !== "host") {
+      const body = await readJson(req);
+      if (!canCreateTable(session, body.gameType)) {
         throw createHttpError(403, "Only a Host account can create a poker table.");
       }
-
-      const body = await readJson(req);
       const roomNameKey = normalizeRoomName(body.tableName);
       if (tableIdsByRoomName.has(roomNameKey)) {
         throw createHttpError(409, "That room name is already in use.");
       }
       const table = createPokerTable({
         ...body,
+        mode: "masked",
         seatCount: 9,
         playerId: session.playerId,
         playerName: session.playerName,
@@ -221,9 +244,9 @@ async function handlePokerApi(req, res, url) {
 
   if (url.pathname === "/api/poker/tables/guest" && req.method === "POST") {
     const session = getPokerSession(req);
-    if (session.role !== "guest") {
-      throw createHttpError(403, "Quick play is available for Guest sessions.");
-    }
+    requirePermission(session, "practice_with_bots", "Quick play is available for Guest sessions.");
+    const body = await readJson(req);
+    const practiceMode = body.mode === "unmasked" ? "unmasked" : "masked";
     const table = createPokerTable({
       playerId: session.playerId,
       playerName: session.playerName,
@@ -233,7 +256,7 @@ async function handlePokerApi(req, res, url) {
       smallBlind: 10,
       bigBlind: 20,
       startingStack: 1500,
-      mode: "masked",
+      mode: practiceMode,
       userRole: "player",
     });
     table.roomCode = makeRoomCode();
@@ -244,32 +267,139 @@ async function handlePokerApi(req, res, url) {
     return;
   }
 
+  if (url.pathname === "/api/poker/host/tables" && req.method === "GET") {
+    const session = getPokerSession(req);
+    requirePermission(session, "view_own_tables", "Only a Host account can manage active rooms.");
+    const tables = [...pokerTables.values()]
+      .filter((table) => table.hostPlayerId === session.playerId)
+      .map((table) => {
+        const tournament = syncTournamentClock(table);
+        const seatedPlayers = table.players.filter((player) => player.type === "human").length;
+        return {
+          id: table.id,
+          name: table.name,
+          roomCode: table.roomCode,
+          status: table.status,
+          phase: table.phase,
+          gameType: table.config.gameType || "cash",
+          blinds: {
+            smallBlind: table.config.smallBlind,
+            bigBlind: table.config.bigBlind,
+          },
+          tournament,
+          seatedPlayers,
+          waitingPlayers: countWaitingPlayers(table.id),
+          openSeats: Math.max(0, table.config.seatCount - seatedPlayers),
+          seatCount: table.config.seatCount,
+          createdAt: table.createdAt,
+        };
+      })
+      .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
+    sendJson(res, 200, { tables });
+    return;
+  }
+
+  if (url.pathname === "/api/poker/tournaments" && req.method === "GET") {
+    const session = getPokerSession(req);
+    requirePermission(session, "join_tournament", "Tournament registration is available to Player accounts.");
+    const tournaments = [...pokerTables.values()]
+      .filter((table) => table.config.gameType === "tournament")
+      .map((table) => {
+        const tournament = syncTournamentClock(table);
+        const seatedPlayers = table.players.filter((player) => player.type === "human").length;
+        const waitingPlayers = countWaitingPlayers(table.id);
+        return {
+          id: table.id,
+          name: table.name,
+          status: table.status === "waiting" ? "waiting" : "active",
+          seatedPlayers,
+          waitingPlayers,
+          openSeats: Math.max(0, table.config.seatCount - seatedPlayers),
+          seatCount: table.config.seatCount,
+          startingStack: table.config.startingStack,
+          mode: table.mode,
+          tournament,
+          joined: table.players.some((player) => player.id === session.playerId),
+          waitingForSeat: Boolean(
+            spectatorTableIdsByPlayer.get(session.playerId)?.has(table.id),
+          ),
+        };
+      })
+      .sort((first, second) => {
+        if (first.status !== second.status) return first.status === "waiting" ? -1 : 1;
+        return first.name.localeCompare(second.name);
+      });
+    sendJson(res, 200, { tournaments });
+    return;
+  }
+
+  if (url.pathname === "/api/poker/player/tables" && req.method === "GET") {
+    const session = getPokerSession(req);
+    requirePermission(session, "join_cash_table", "Cash table access is available to Player accounts.");
+    const tables = [...pokerTables.values()]
+      .filter((table) => table.config.gameType !== "tournament")
+      .map((table) => {
+        const seatedPlayers = table.players.filter((player) => player.type === "human").length;
+        const waitingPlayers = countWaitingPlayers(table.id);
+        return {
+          id: table.id,
+          name: table.name,
+          roomCode: table.roomCode,
+          status: table.status === "waiting" ? "waiting" : "active",
+          seatedPlayers,
+          waitingPlayers,
+          openSeats: Math.max(0, table.config.seatCount - seatedPlayers),
+          seatCount: table.config.seatCount,
+          smallBlind: table.config.smallBlind,
+          bigBlind: table.config.bigBlind,
+          startingStack: table.config.startingStack,
+          joined: table.players.some((player) => player.id === session.playerId),
+          waitingForSeat: Boolean(
+            spectatorTableIdsByPlayer.get(session.playerId)?.has(table.id),
+          ),
+          createdAt: table.createdAt,
+        };
+      })
+      .sort((first, second) => {
+        if (first.openSeats !== second.openSeats) return second.openSeats - first.openSeats;
+        return first.name.localeCompare(second.name);
+      });
+    sendJson(res, 200, { tables });
+    return;
+  }
+
   if (url.pathname === "/api/poker/tables/join" && req.method === "POST") {
     const session = getPokerSession(req);
-    if (session.role === "guest") {
-      throw createHttpError(403, "Guest access uses Play Game with bot opponents.");
-    }
     const body = await readJson(req);
+    const requestedTableId = String(body.tableId || "").trim();
     const roomAccess = String(body.roomAccess || body.roomName || body.roomCode || "").trim();
-    if (roomAccess.length < 2) {
+    if (!requestedTableId && roomAccess.length < 2) {
       throw createHttpError(400, "Enter a room name or room code.");
     }
-    const roomNameId = tableIdsByRoomName.get(normalizeRoomName(roomAccess));
-    const roomCodeId = tableIdsByRoomCode.get(roomAccess.toUpperCase());
-    const tableId = roomNameId || roomCodeId;
+    const roomNameId = roomAccess
+      ? tableIdsByRoomName.get(normalizeRoomName(roomAccess))
+      : null;
+    const roomCodeId = roomAccess ? tableIdsByRoomCode.get(roomAccess.toUpperCase()) : null;
+    const tableId = requestedTableId || roomNameId || roomCodeId;
     const table = tableId ? pokerTables.get(tableId) : null;
 
     if (!table) {
       throw createHttpError(404, "Poker room name or code was not found.");
     }
+    if (!canUseRoomAccess(session, table)) {
+      throw createHttpError(403, "Guest access uses Play Game with bot opponents.");
+    }
 
-    if (session.role === "host" || session.role === "admin") {
+    if (isViewOnlyRole(session)) {
       addSpectatorTable(session.playerId, table.id);
     } else {
       const existingPlayer = table.players.find((player) => player.id === session.playerId);
       if (!existingPlayer && body.seatNumber == null) {
         addSpectatorTable(session.playerId, table.id);
       } else if (!existingPlayer) {
+        if (!canClaimSeat(session, table)) {
+          throw createHttpError(403, "This role cannot claim a player seat at this table.");
+        }
         joinPokerTable(table, {
           playerId: session.playerId,
           playerName: session.playerName,
@@ -299,33 +429,54 @@ async function handlePokerApi(req, res, url) {
 
   if (req.method === "GET" && !action) {
     const session = getPokerSession(req);
+    const isParticipant = table.players.some((player) => player.id === session.playerId);
+    const isSpectator = spectatorTableIdsByPlayer.get(session.playerId)?.has(table.id);
+    if (!isParticipant && !isSpectator && !hasPermission(session.role, "view_table")) {
+      throw createHttpError(403, "Join this table before viewing it.");
+    }
     sendJson(res, 200, serializeForSession(table, session));
+    return;
+  }
+
+  if (req.method === "DELETE" && !action) {
+    const session = requireTableOwnerSession(req, table);
+    if (!canCloseOwnTable(session, table)) {
+      throw createHttpError(403, "Only the table Host can close this table.");
+    }
+    closePokerTable(table);
+    sendJson(res, 200, { closed: true, tableId, hostPlayerId: session.playerId });
     return;
   }
 
   if (req.method === "POST" && action === "actions") {
     const session = getPokerSession(req);
-    if (
-      !table.players.some((player) => player.id === session.playerId) &&
-      spectatorTableIdsByPlayer.get(session.playerId)?.has(table.id)
-    ) {
-      throw createHttpError(403, "Host and Admin room access is view-only.");
+    if (!canPerformPlayerAction(session, table)) {
+      throw createHttpError(403, "This role cannot perform player actions.");
     }
     const body = await readJson(req);
     performPokerAction(table, body, Math.random, session.playerId);
+    processCompletedHand(table);
     sendJson(res, 200, serializeForSession(table, session));
     return;
   }
 
   if (req.method === "POST" && action === "bot-turn") {
-    const session = requireHostSession(req, table);
+    const session = requireTableOwnerSession(req, table);
+    if (!canAdvanceTable(session, table)) {
+      throw createHttpError(403, "This role cannot advance the table.");
+    }
     performNextPokerBotAction(table);
+    processCompletedHand(table);
     sendJson(res, 200, serializeForSession(table, session));
     return;
   }
 
   if (req.method === "POST" && action === "new-hand") {
-    const session = requireHostSession(req, table);
+    const session = requireTableOwnerSession(req, table);
+    if (!canAdvanceTable(session, table)) {
+      throw createHttpError(403, "This role cannot advance the table.");
+    }
+    clearNextHandTimer(table.id);
     startNextPokerHand(table);
     sendJson(res, 200, serializeForSession(table, session));
     return;
@@ -347,10 +498,84 @@ function createPokerSession(options = {}) {
     accountType: options.accountType === "account" ? "account" : "guest",
     userId: options.userId || null,
     role: normalizeSessionRole(options.role, options.accountType),
+    active: options.active !== false,
+    reservedRole: options.reservedRole || null,
     profileImage: normalizeProfileImage(options.profileImage),
   };
   pokerSessions.set(session.token, session);
+  ensurePlayerStats(session);
   return session;
+}
+
+function ensurePlayerStats(session) {
+  if (!playerStats.has(session.playerId)) {
+    playerStats.set(session.playerId, {
+      playerId: session.playerId,
+      playerName: session.playerName,
+      profileImage: session.profileImage || null,
+      handsPlayed: 0,
+      handsWon: 0,
+    });
+  }
+  return playerStats.get(session.playerId);
+}
+
+function sessionWithStats(session) {
+  const stats = ensurePlayerStats(session);
+  return buildPublicSession(session, stats);
+}
+
+function processCompletedHand(table) {
+  if (table.status !== "hand-complete" || table.statsRecordedHand === table.handNumber) return;
+  table.statsRecordedHand = table.handNumber;
+  const winnerIds = new Set(table.winners.map((winner) => winner.playerId));
+
+  for (const player of table.players) {
+    if (player.type !== "human" || player.hole.length !== 2) continue;
+    const stats = playerStats.get(player.id) || {
+      playerId: player.id,
+      playerName: player.name,
+      profileImage: player.profileImage || null,
+      handsPlayed: 0,
+      handsWon: 0,
+    };
+    stats.playerName = player.name;
+    stats.profileImage = player.profileImage || null;
+    stats.handsPlayed += 1;
+    if (winnerIds.has(player.id)) stats.handsWon += 1;
+    playerStats.set(player.id, stats);
+  }
+  scheduleNextHand(table);
+}
+
+function scheduleNextHand(table) {
+  clearNextHandTimer(table.id);
+  nextHandTimers.set(
+    table.id,
+    setTimeout(() => {
+      nextHandTimers.delete(table.id);
+      if (!pokerTables.has(table.id) || table.status !== "hand-complete") return;
+      startNextPokerHand(table);
+    }, 4000),
+  );
+}
+
+function clearNextHandTimer(tableId) {
+  const timer = nextHandTimers.get(tableId);
+  if (timer) clearTimeout(timer);
+  nextHandTimers.delete(tableId);
+}
+
+function getRankings() {
+  return [...playerStats.values()]
+    .filter((stats) => stats.handsPlayed > 0)
+    .sort(
+      (first, second) =>
+        second.handsWon - first.handsWon ||
+        second.handsPlayed - first.handsPlayed ||
+        first.playerName.localeCompare(second.playerName),
+    )
+    .map((stats, index) => ({ ...stats, rank: index + 1 }));
 }
 
 function normalizeProfileImage(value) {
@@ -388,6 +613,11 @@ function updateSessionsForPlayer(playerId, playerName, profileImage) {
       session.profileImage = profileImage;
     }
   }
+  const stats = playerStats.get(playerId);
+  if (stats) {
+    stats.playerName = playerName;
+    stats.profileImage = profileImage;
+  }
 }
 
 function updatePlayerIdentity(playerId, playerName, profileImage) {
@@ -423,20 +653,29 @@ function getBearerToken(req) {
   return authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
 }
 
-function requireHostSession(req, table) {
+function requireTableOwnerSession(req, table) {
   const session = getPokerSession(req);
   if (table.hostPlayerId !== session.playerId) {
-    throw createHttpError(403, "Only the table host can perform this action.");
+    throw createHttpError(403, "Only the table owner can perform this action.");
   }
   return session;
 }
 
 function requireAdminSession(req) {
   const session = getPokerSession(req);
-  if (session.accountType !== "account" || session.role !== "admin" || session.userId !== "admin") {
-    throw createHttpError(403, "Only the reserved Admin account can manage users.");
+  if (
+    session.accountType !== "account" ||
+    !hasPermission(session.role, "manage_users")
+  ) {
+    throw createHttpError(403, "Only an Admin account can manage users.");
   }
   return session;
+}
+
+function requirePermission(session, permission, message) {
+  if (!hasPermission(session.role, permission)) {
+    throw createHttpError(403, message || "This role does not have permission for that action.");
+  }
 }
 
 function revokeSessionsForPlayers(userIds) {
@@ -457,7 +696,7 @@ function serializeForSession(table, session) {
   );
   const viewerMode = isSeated
     ? "player"
-    : isSpectator && (session.role === "host" || session.role === "admin")
+    : isSpectator && hasPermission(session.role, "view_table") && !hasPermission(session.role, "claim_seat")
       ? "spectator"
       : isSpectator && availableSeats.length
         ? "seat-selection"
@@ -486,6 +725,32 @@ function removeSpectatorTable(playerId, tableId) {
   tableIds.delete(tableId);
   if (!tableIds.size) {
     spectatorTableIdsByPlayer.delete(playerId);
+  }
+}
+
+function countWaitingPlayers(tableId) {
+  const waitingPlayerIds = new Set();
+  for (const session of pokerSessions.values()) {
+    if (
+      hasPermission(session.role, "join_tournament") &&
+      spectatorTableIdsByPlayer.get(session.playerId)?.has(tableId)
+    ) {
+      waitingPlayerIds.add(session.playerId);
+    }
+  }
+  return waitingPlayerIds.size;
+}
+
+function closePokerTable(table) {
+  clearNextHandTimer(table.id);
+  pokerTables.delete(table.id);
+  tableIdsByRoomCode.delete(table.roomCode);
+  tableIdsByRoomName.delete(normalizeRoomName(table.name));
+  for (const [playerId, tableIds] of spectatorTableIdsByPlayer) {
+    tableIds.delete(table.id);
+    if (!tableIds.size) {
+      spectatorTableIdsByPlayer.delete(playerId);
+    }
   }
 }
 

@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 
 const {
   buildDeck,
+  buildTournamentBlindSchedule,
   compareRanks,
   createCard,
   createPokerTable,
@@ -14,6 +15,7 @@ const {
   performPokerAction,
   playPokerBots,
   serializePokerTable,
+  syncTournamentClock,
 } = require("../src/pokerEngine");
 
 test("buildDeck creates a standard 52-card poker deck", () => {
@@ -76,8 +78,10 @@ test("createPokerTable exposes platform roles and dealer system actor", () => {
 
   assert.equal(serialized.roles.userRole, "host");
   assert.equal(serialized.roles.current.label, "Host");
-  assert.equal(serialized.roles.current.permissions.includes("create_table"), true);
-  assert.equal(serialized.roles.catalog.admin.permissions.includes("manage_roles"), true);
+  assert.equal(serialized.roles.current.actorRole, "spectator");
+  assert.equal(serialized.roles.current.permissions.includes("create_cash_table"), true);
+  assert.equal(serialized.roles.current.permissions.includes("play_hand"), false);
+  assert.equal(serialized.roles.catalog.admin.permissions.includes("manage_users"), true);
   assert.deepEqual(serialized.roles.gameActors, ["player", "spectator", "dealer_system"]);
   assert.equal(serialized.players[0].name, "Alex");
   assert.equal(serialized.players[0].actorRole, "player");
@@ -111,6 +115,64 @@ test("createPokerTable supports nine-seat tables", () => {
   assert.equal(serialized.config.seatCount, 9);
   assert.equal(serialized.players.length, 9);
   assert.equal(serialized.players.at(-1).name, "Lina");
+});
+
+test("tournament tables expose a timed blind schedule", () => {
+  const table = createPokerTable({
+    playerId: "host-controller",
+    playerName: "Host",
+    userRole: "host",
+    rolePassword: "poker-test",
+    hostAsSpectator: true,
+    fillWithBots: false,
+    gameType: "tournament",
+    blindLevelMinutes: 5,
+    seatCount: 4,
+    smallBlind: 10,
+    bigBlind: 20,
+    startingStack: 1500,
+  });
+  const serialized = serializePokerTable(table);
+
+  assert.equal(serialized.config.gameType, "tournament");
+  assert.equal(serialized.tournament.levelDurationSeconds, 300);
+  assert.equal(serialized.tournament.startedAt, null);
+  assert.deepEqual(serialized.tournament.currentLevel, {
+    level: 1,
+    smallBlind: 10,
+    bigBlind: 20,
+  });
+});
+
+test("tournament blinds advance between hands", () => {
+  const table = createPokerTable({
+    playerName: "Alex",
+    gameType: "tournament",
+    blindLevelMinutes: 1,
+    seatCount: 2,
+    smallBlind: 10,
+    bigBlind: 20,
+    startingStack: 1500,
+  });
+  const startedAt = Date.parse(table.tournament.startedAt);
+
+  const duringHand = syncTournamentClock(table, startedAt + 61_000);
+  assert.equal(duringHand.pendingLevelChange, true);
+  assert.equal(table.config.smallBlind, 10);
+  assert.equal(table.config.bigBlind, 20);
+
+  const nextHand = syncTournamentClock(table, startedAt + 61_000, true);
+  assert.equal(nextHand.pendingLevelChange, false);
+  assert.equal(table.config.smallBlind, 15);
+  assert.equal(table.config.bigBlind, 30);
+});
+
+test("tournament blind schedules increase in level order", () => {
+  const schedule = buildTournamentBlindSchedule(25, 50);
+
+  assert.equal(schedule.length, 12);
+  assert.deepEqual(schedule[0], { level: 1, smallBlind: 25, bigBlind: 50 });
+  assert.equal(schedule.every((level, index) => index === 0 || level.bigBlind > schedule[index - 1].bigBlind), true);
 });
 
 test("createPokerTable can reserve every seat for players while Host watches", () => {

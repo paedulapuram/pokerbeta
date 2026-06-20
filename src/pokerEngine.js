@@ -1,6 +1,11 @@
 "use strict";
 
 const { randomUUID } = require("node:crypto");
+const {
+  ROLE_PERMISSIONS,
+  getRoleDetails,
+  normalizeRole,
+} = require("./rolePermissions");
 
 const SUITS = [
   { code: "S", symbol: "♠", name: "Spades", color: "black" },
@@ -40,40 +45,18 @@ const HAND_LABELS = [
 ];
 
 const BOT_NAMES = ["Mira", "Dev", "Asha", "Noor", "Kai", "Ira", "Zed", "Lina"];
-const PLATFORM_ROLES = ["guest", "player", "host", "admin"];
 const TABLE_MODES = ["masked", "unmasked"];
 const TEST_ROLE_PASSWORD = process.env.POKER_ROLE_PASSWORD || "poker-test";
-const ROLE_DETAILS = {
-  guest: {
-    label: "Guest",
-    actorRole: "spectator",
-    permissions: ["view_table", "view_public_actions"],
-  },
-  player: {
-    label: "Player",
-    actorRole: "player",
-    permissions: ["play_hand", "bet", "check", "call", "raise", "fold"],
-  },
-  host: {
-    label: "Host",
-    actorRole: "player",
-    permissions: ["create_table", "play_hand", "start_next_hand", "manage_seats"],
-  },
-  admin: {
-    label: "Admin",
-    actorRole: "player",
-    permissions: ["create_table", "play_hand", "manage_table", "manage_roles", "view_diagnostics"],
-  },
-};
 
 function createPokerTable(options = {}, rng = Math.random) {
   const seatCount = clamp(Number(options.seatCount || 4), 2, 9);
   const smallBlind = clamp(Number(options.smallBlind || 10), 5, 500);
   const bigBlind = Math.max(smallBlind * 2, clamp(Number(options.bigBlind || smallBlind * 2), 10, 1000));
   const startingStack = clamp(Number(options.startingStack || 1500), bigBlind * 20, 100_000);
+  const gameType = options.gameType === "tournament" ? "tournament" : "cash";
   const playerName = cleanName(options.playerName || "You");
-  const requestedRole = String(options.userRole || "player").toLowerCase();
-  const userRole = PLATFORM_ROLES.includes(requestedRole) && requestedRole !== "guest" ? requestedRole : "player";
+  const requestedRole = normalizeRole(options.userRole, "player");
+  const userRole = requestedRole === "guest" ? "player" : requestedRole;
   const mode = normalizeTableMode(options.mode || options.visibilityMode || options.cardMode);
   const hostAsSpectator = Boolean(options.hostAsSpectator);
   const fillWithBots = options.fillWithBots !== false;
@@ -96,15 +79,29 @@ function createPokerTable(options = {}, rng = Math.random) {
       smallBlind,
       bigBlind,
       startingStack,
+      gameType,
       mode,
       chipMode: "virtual-chips",
     },
+    tournament:
+      gameType === "tournament"
+        ? {
+            startedAt: null,
+            activeLevelIndex: 0,
+            levelDurationSeconds: clamp(
+              Number(options.blindLevelMinutes || 10) * 60,
+              60,
+              3600,
+            ),
+            schedule: buildTournamentBlindSchedule(smallBlind, bigBlind),
+          }
+        : null,
     roles: {
-      platform: ["guest", "player", "host", "admin"],
+      platform: Object.keys(ROLE_PERMISSIONS),
       gameActors: ["player", "spectator", "dealer_system"],
       userRole,
       current: getRoleDetails(userRole),
-      catalog: ROLE_DETAILS,
+      catalog: ROLE_PERMISSIONS,
       dealer: {
         id: "dealer-system",
         name: "Dealer System",
@@ -158,6 +155,11 @@ function createPokerTable(options = {}, rng = Math.random) {
 
   table.events.push(`${table.name} opened with ${seatCount} seats.`);
   table.events.push(`${capitalize(mode)} card mode selected.`);
+  if (table.tournament) {
+    table.events.push(
+      `Tournament structure selected: ${table.tournament.levelDurationSeconds / 60} minute blind levels.`,
+    );
+  }
   table.events.push(`${table.roles.dealer.name} is assigned as dealer_system.`);
   startNextPokerHand(table, rng);
   return table;
@@ -257,6 +259,7 @@ function startNextPokerHand(table, rng = Math.random) {
     return table;
   }
 
+  syncTournamentClock(table, Date.now(), true);
   table.status = "playing";
   table.phase = "preflop";
   table.handNumber += 1;
@@ -1020,6 +1023,7 @@ function createWinChance(percent, confidence) {
 }
 
 function serializePokerTable(table, options = {}) {
+  const tournament = syncTournamentClock(table);
   const mode = normalizeTableMode(table.mode);
   const spectatorView = Boolean(options.spectatorView);
   const viewerMode = options.viewerMode || (spectatorView ? "spectator" : "player");
@@ -1051,11 +1055,12 @@ function serializePokerTable(table, options = {}) {
       mode,
       chipMode: table.config?.chipMode || table.chipMode || "virtual-chips",
     },
+    tournament,
     roles: {
       ...table.roles,
       userRole,
       current: getRoleDetails(userRole),
-      catalog: ROLE_DETAILS,
+      catalog: ROLE_PERMISSIONS,
     },
     dealerIndex: table.dealerIndex,
     smallBlindIndex: table.smallBlindIndex,
@@ -1119,6 +1124,78 @@ function serializePokerTable(table, options = {}) {
     message: isViewerTurn ? "Your turn. Choose a table action." : table.message,
     events: table.events.slice(-12),
   };
+}
+
+function buildTournamentBlindSchedule(startingSmallBlind, startingBigBlind) {
+  const multipliers = [1, 1.5, 2.5, 5, 7.5, 10, 15, 20, 30, 40, 60, 100];
+  return multipliers.map((multiplier, index) => {
+    const smallBlind = roundBlind(startingSmallBlind * multiplier);
+    const bigBlind = Math.max(smallBlind * 2, roundBlind(startingBigBlind * multiplier));
+    return {
+      level: index + 1,
+      smallBlind,
+      bigBlind,
+    };
+  });
+}
+
+function syncTournamentClock(table, now = Date.now(), applyBlinds = false) {
+  const tournament = table.tournament;
+  if (!tournament) return null;
+
+  if (!tournament.startedAt) {
+    if (!applyBlinds) {
+      return serializeTournamentState(table, 0, null);
+    }
+    tournament.startedAt = new Date(now).toISOString();
+  }
+
+  const startedAtMs = Date.parse(tournament.startedAt);
+  const durationMs = tournament.levelDurationSeconds * 1000;
+  const elapsedMs = Math.max(0, now - startedAtMs);
+  const scheduledLevelIndex = Math.min(
+    tournament.schedule.length - 1,
+    Math.floor(elapsedMs / durationMs),
+  );
+
+  if (applyBlinds && scheduledLevelIndex !== tournament.activeLevelIndex) {
+    tournament.activeLevelIndex = scheduledLevelIndex;
+    const activeLevel = tournament.schedule[scheduledLevelIndex];
+    table.config.smallBlind = activeLevel.smallBlind;
+    table.config.bigBlind = activeLevel.bigBlind;
+    table.events.push(
+      `Tournament Level ${activeLevel.level}: blinds ${activeLevel.smallBlind} / ${activeLevel.bigBlind}.`,
+    );
+  }
+
+  const levelEndsAt =
+    scheduledLevelIndex === tournament.schedule.length - 1
+      ? null
+      : new Date(startedAtMs + (scheduledLevelIndex + 1) * durationMs).toISOString();
+  return serializeTournamentState(table, scheduledLevelIndex, levelEndsAt, now);
+}
+
+function serializeTournamentState(table, scheduledLevelIndex, levelEndsAt, now = Date.now()) {
+  const tournament = table.tournament;
+  const activeLevel = tournament.schedule[tournament.activeLevelIndex];
+  const scheduledLevel = tournament.schedule[scheduledLevelIndex];
+  const nextLevel = tournament.schedule[scheduledLevelIndex + 1] || null;
+  return {
+    startedAt: tournament.startedAt,
+    levelDurationSeconds: tournament.levelDurationSeconds,
+    currentLevel: activeLevel,
+    scheduledLevel,
+    nextLevel,
+    levelEndsAt,
+    secondsRemaining: levelEndsAt
+      ? Math.max(0, Math.ceil((Date.parse(levelEndsAt) - now) / 1000))
+      : null,
+    pendingLevelChange: scheduledLevelIndex !== tournament.activeLevelIndex,
+  };
+}
+
+function roundBlind(value) {
+  return Math.max(5, Math.round(value / 5) * 5);
 }
 
 function buildDeck() {
@@ -1341,15 +1418,6 @@ function normalizeTableMode(value) {
   return TABLE_MODES.includes(mode) ? mode : "masked";
 }
 
-function normalizeRole(value) {
-  const role = String(value || "player").trim().toLowerCase();
-  return PLATFORM_ROLES.includes(role) ? role : "player";
-}
-
-function getRoleDetails(role) {
-  return ROLE_DETAILS[normalizeRole(role)] || ROLE_DETAILS.player;
-}
-
 function requiresRolePassword(role) {
   return role === "host" || role === "admin";
 }
@@ -1373,8 +1441,10 @@ module.exports = {
   shuffle,
   createCard,
   createPokerTable,
+  buildTournamentBlindSchedule,
   joinPokerTable,
   startNextPokerHand,
+  syncTournamentClock,
   performPokerAction,
   performNextPokerBotAction,
   playPokerBots,
